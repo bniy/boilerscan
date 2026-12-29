@@ -3,283 +3,281 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BoilerScan — Cityboiler Municipal Ledger (BOIL)</title>
-  <meta name="description" content="Public Ethereum Sepolia ledger and block explorer for BoilerCoin (BOIL) on the cityboiler Minecraft server." />
-  <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=128" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <title>BoilerCoin (BOIL) Token Tracker | BoilerScan</title>
+  <meta name="description" content="BoilerCoin (BOIL) ERC-20 Token Tracker on Ethereum Sepolia." />
+  <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=64" />
+  <link rel="stylesheet" href="style.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
-  <!-- Compact network utility bar -->
-  <div class="util-bar">
-    <div class="wrap util-inner">
-      <div class="util-left">
-        <span class="util-item">Network: <strong class="mono">Sepolia (11155111)</strong></span>
-        <span class="util-sep">/</span>
-        <span class="util-item">Block: <strong id="util-block" class="mono">—</strong></span>
-        <span class="util-sep">/</span>
-        <span class="util-item">Gas: <strong id="util-gas" class="mono">—</strong></span>
+  <!-- Slim top status bar -->
+  <div class="top-strip">
+    <div class="wrap top-strip-inner">
+      <div class="top-stats">
+        <span>Sepolia Block: <a id="util-block" href="#" class="mono">—</a></span>
+        <span class="sep">|</span>
+        <span>Gas: <strong id="util-gas" class="mono">—</strong></span>
+        <span class="sep">|</span>
+        <span id="last-updated" class="muted">Syncing…</span>
       </div>
-      <div class="util-right">
-        <span id="last-updated" class="util-item mono">Syncing...</span>
-        <button id="btn-authority" class="util-btn" type="button" title="Supreme Authority console">Authority</button>
-        <button id="btn-theme" class="util-btn" type="button" title="Toggle light/dark ledger">Dark mode</button>
+      <div class="top-right">
+        <button id="btn-refresh" class="strip-btn" type="button">Refresh</button>
+        <button id="btn-theme" class="strip-btn" type="button">Dark</button>
       </div>
     </div>
   </div>
 
-  <!-- Masthead & search -->
-  <header class="masthead">
-    <div class="wrap masthead-inner">
+  <!-- Main navbar -->
+  <header class="navbar">
+    <div class="wrap navbar-inner">
       <a href="#" id="brand-home" class="brand">
-        <img id="token-logo" class="brand-seal" src="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=256" alt="Cityboiler Seal" />
-        <div class="brand-text">
-          <div class="brand-name">BoilerScan</div>
-          <div class="brand-meta">Cityboiler Municipal Token Ledger</div>
-        </div>
+        <img id="nav-logo" src="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=64" alt="" width="24" height="24" />
+        <span class="brand-name">BoilerScan</span>
+        <span class="net-tag">Sepolia</span>
       </a>
 
-      <form id="search-form" class="search-form" role="search">
+      <form id="search-form" class="nav-search" role="search">
         <input
           id="search-input"
           type="text"
-          placeholder="Search address (0x...) or transaction hash (0x...)"
+          placeholder="Search by Address / Txn Hash"
           autocomplete="off"
           spellcheck="false"
-          aria-label="Search by address or transaction hash"
         />
-        <button type="submit" class="btn-search">Lookup</button>
+        <button type="submit" aria-label="Search">Search</button>
       </form>
-
-      <div class="masthead-actions">
-        <button id="btn-metamask" class="btn-outline" type="button">Add BOIL to MetaMask</button>
-        <button id="btn-refresh" class="btn-outline" type="button" title="Reload chain state">Refresh</button>
-      </div>
     </div>
   </header>
 
-  <main class="wrap main-content">
-    <!-- Contract Strip -->
-    <div class="contract-bar">
-      <div class="contract-left">
-        <span class="label-cap">ERC-20 Contract</span>
-        <code id="contract-addr" class="mono contract-code">—</code>
-        <button id="btn-copy-contract" class="link-btn" type="button">Copy</button>
+  <main class="wrap page">
+    <!-- Detail View (Address or Txn Hash) -->
+    <div id="detail-view" class="hidden">
+      <div class="page-head">
+        <div class="page-title-row">
+          <h1 id="detail-title">Transaction Details</h1>
+          <button id="btn-back-token" class="btn-sm" type="button">&larr; Back to BoilerCoin</button>
+        </div>
       </div>
-      <div class="contract-right">
-        <a id="link-etherscan-token" href="#" target="_blank" rel="noopener">Sepolia Etherscan &nearr;</a>
+      <div class="panel">
+        <div id="detail-body" class="panel-body"></div>
       </div>
     </div>
 
-    <!-- Address / Transaction Inspector (shown when inspecting or via #tx/... / #address/...) -->
-    <section id="inspector" class="sheet inspector hidden" aria-live="polite">
-      <div class="sheet-head">
-        <h2 id="inspector-title">Record</h2>
-        <div class="sheet-head-actions">
-          <button id="btn-share-inspector" class="link-btn" type="button">Copy permalink</button>
-          <button id="btn-close-inspector" class="link-btn" type="button">Close</button>
-        </div>
-      </div>
-      <div id="inspector-body" class="inspector-body"></div>
-    </section>
-
-    <!-- Supreme Authority Console (client-side only; private key stays strictly in browser RAM) -->
-    <section id="authority-panel" class="sheet authority hidden" aria-label="Supreme Authority Console">
-      <div class="sheet-head">
-        <div class="sheet-title-group">
-          <h2>Supreme Authority Console</h2>
-          <span id="auth-status" class="mono muted">Locked — signs locally in your browser</span>
-        </div>
-        <div class="sheet-head-actions">
-          <button id="btn-auth-lock" class="link-btn hidden" type="button">Lock &amp; wipe key</button>
-          <button id="btn-close-authority" class="link-btn" type="button">Close</button>
+    <!-- Token Tracker Main View -->
+    <div id="token-view">
+      <div class="page-head">
+        <div class="token-heading">
+          <img id="token-logo" src="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=128" alt="BOIL" width="28" height="28" />
+          <h1>Token <span class="token-sub">BoilerCoin</span> <span class="token-sym">(BOIL)</span></h1>
         </div>
       </div>
 
-      <div class="authority-body">
-        <!-- Unlock form -->
-        <div id="auth-unlock-box" class="auth-unlock">
-          <p class="muted" style="margin:0 0 10px">
-            Your private key is kept strictly in browser memory for this tab (never stored or sent anywhere) and signs Sepolia transactions locally.
-          </p>
-          <div class="auth-row">
-            <input
-              id="auth-key-input"
-              type="password"
-              class="input-mono"
-              placeholder="Paste Supreme Authority private key (0x...)"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button id="btn-auth-unlock-key" class="btn-solid" type="button">Unlock with Key</button>
-            <button id="btn-auth-unlock-mm" class="btn-outline" type="button">Connect MetaMask</button>
+      <!-- Two classic side-by-side Etherscan overview boxes -->
+      <div class="overview-grid">
+        <section class="panel">
+          <div class="panel-head">Overview</div>
+          <div class="panel-body kv-list">
+            <div class="kv-row">
+              <div class="kv-label">TOTAL SUPPLY</div>
+              <div class="kv-val mono" id="stat-supply">—</div>
+            </div>
+            <div class="kv-row">
+              <div class="kv-label">HOLDERS</div>
+              <div class="kv-val mono" id="stat-holders">—</div>
+            </div>
+            <div class="kv-row">
+              <div class="kv-label">TRANSFERS</div>
+              <div class="kv-val mono" id="stat-transfers">—</div>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <!-- Unlocked controls -->
-        <div id="auth-controls" class="auth-controls hidden">
-          <div id="auth-wallet-bar" class="auth-wallet-bar mono"></div>
-
-          <div class="auth-grid">
-            <!-- Appoint / Revoke Minter & Burner Roles -->
-            <div class="auth-box">
-              <div class="label-cap">Minter &amp; Burner Permissions</div>
-              <input id="cb-addr" type="text" class="input-mono" placeholder="Player wallet (0x...)" spellcheck="false" />
-              <div class="auth-btn-row">
-                <button id="btn-grant-minter" class="btn-solid" type="button">+ Minter</button>
-                <button id="btn-revoke-minter" class="btn-danger" type="button">- Minter</button>
-                <button id="btn-grant-burner" class="btn-solid" type="button">+ Burner</button>
-                <button id="btn-revoke-burner" class="btn-danger" type="button">- Burner</button>
-                <button id="btn-cb-check" class="btn-outline" type="button">Check</button>
+        <section class="panel">
+          <div class="panel-head">More Info</div>
+          <div class="panel-body kv-list">
+            <div class="kv-row">
+              <div class="kv-label">CONTRACT</div>
+              <div class="kv-val mono contract-val">
+                <span id="contract-addr">—</span>
+                <button id="btn-copy-contract" class="inline-action" type="button">Copy</button>
+                <a id="link-etherscan-token" class="inline-action" href="#" target="_blank" rel="noopener">Etherscan ↗</a>
               </div>
             </div>
-
-            <!-- Daily Mint Limit -->
-            <div class="auth-box">
-              <div class="label-cap">Central Banker Daily Mint Cap</div>
-              <div class="muted mono" id="auth-current-limit">Current cap: —</div>
-              <input id="limit-amount" type="number" min="0" step="any" class="input-mono" placeholder="BOIL per 24h (e.g. 1000)" />
-              <div class="auth-btn-row">
-                <button id="btn-set-limit" class="btn-solid" type="button">Update Cap</button>
-                <button id="btn-freeze-limit" class="btn-outline" type="button">Freeze (0)</button>
-              </div>
+            <div class="kv-row">
+              <div class="kv-label">TREASURY / TAX</div>
+              <div class="kv-val mono"><span id="stat-treasury">—</span> <span class="muted">&middot; Tax:</span> <span id="stat-tax">—</span></div>
             </div>
-
-            <!-- Transfer Tax -->
-            <div class="auth-box">
-              <div class="label-cap">Central Bank Transfer Tax (0–50%)</div>
-              <input id="tax-percent" type="number" min="0" max="50" step="1" class="input-mono" placeholder="Percent (0 to 50)" />
-              <div class="auth-btn-row">
-                <button id="btn-set-tax" class="btn-solid" type="button">Set Tax %</button>
-              </div>
-            </div>
-
-            <!-- Direct Mint -->
-            <div class="auth-box">
-              <div class="label-cap">Direct Mint (BOIL)</div>
-              <input id="mint-to" type="text" class="input-mono" placeholder="Recipient (0x...)" spellcheck="false" />
-              <div class="auth-row-split">
-                <input id="mint-amount" type="number" min="0" step="any" class="input-mono" placeholder="Amount" />
-                <input id="mint-reason" type="text" class="input-mono" placeholder="Reason" value="central_bank" />
-              </div>
-              <div class="auth-btn-row">
-                <button id="btn-do-mint" class="btn-solid" type="button">Mint BOIL</button>
-              </div>
-            </div>
-
-            <!-- Direct Admin Burn -->
-            <div class="auth-box">
-              <div class="label-cap">Quiet Admin Burn (to 0x...dEaD)</div>
-              <input id="burn-target" type="text" class="input-mono" placeholder="Target wallet (0x...)" spellcheck="false" />
-              <input id="burn-percent" type="number" min="1" max="100" step="1" class="input-mono" placeholder="Percent to burn (1–100)" />
-              <div class="auth-btn-row">
-                <button id="btn-do-burn" class="btn-danger" type="button">Burn %</button>
+            <div class="kv-row">
+              <div class="kv-label">WALLET</div>
+              <div class="kv-val">
+                <button id="btn-metamask" class="btn-sm" type="button">Add BOIL to MetaMask</button>
               </div>
             </div>
           </div>
-
-          <div id="auth-log" class="auth-log mono"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Unified ledger summary strip (3 columns, no burned amount shown) -->
-    <section class="sheet summary-sheet" aria-label="Token Overview">
-      <div class="summary-row summary-row-3">
-        <div class="metric">
-          <div class="label-cap">Total Supply</div>
-          <div id="stat-supply" class="metric-val mono">—</div>
-          <div id="stat-circulating" class="metric-sub mono">Players hold: —</div>
-        </div>
-        <div class="metric">
-          <div class="label-cap">Treasury Reserve</div>
-          <div id="stat-treasury" class="metric-val mono">—</div>
-          <div class="metric-sub">Central bank holdings</div>
-        </div>
-        <div class="metric">
-          <div class="label-cap">Transfer Tax / Holders</div>
-          <div class="metric-val mono"><span id="stat-tax">—</span> <span class="metric-slash">/</span> <span id="stat-holders">—</span></div>
-          <div class="metric-sub">On-chain rate &amp; active wallets</div>
-        </div>
+        </section>
       </div>
 
-      <!-- Proportional supply distribution bar -->
-      <div class="supply-bar-wrap" title="Supply distribution: Players vs Treasury">
-        <div class="supply-bar">
-          <div id="bar-players" class="seg seg-players" style="width: 0%"></div>
-          <div id="bar-treasury" class="seg seg-treasury" style="width: 100%"></div>
-        </div>
-        <div class="supply-legend">
-          <span><i class="swatch swatch-players"></i>In Circulation (Players)</span>
-          <span><i class="swatch swatch-treasury"></i>Central Bank Treasury</span>
-        </div>
+      <!-- Tabbed Token Data Panel -->
+      <div class="tabs-bar" role="tablist">
+        <button class="main-tab active" data-tab="transfers" type="button">Transfers</button>
+        <button class="main-tab" data-tab="holders" type="button">Holders</button>
+        <button class="main-tab" data-tab="contract" type="button">Write Contract</button>
       </div>
-    </section>
 
-    <!-- Primary 2-column ledger -->
-    <div class="ledger-grid">
-      <!-- Transactions Ledger -->
-      <section class="sheet">
-        <div class="sheet-head">
-          <div class="sheet-title-group">
-            <h1>Ledger Activity</h1>
-            <span id="tx-status" class="mono muted">Scanning Sepolia...</span>
-          </div>
-          <div class="filter-tabs" role="tablist" aria-label="Filter transactions">
-            <button class="tab active" data-filter="ALL" type="button">All</button>
-            <button class="tab" data-filter="MINT" type="button">Mints</button>
-            <button class="tab" data-filter="TRANSFER" type="button">Transfers</button>
-            <button class="tab" data-filter="BURN" type="button">Burns</button>
+      <!-- Tab 1: Transfers -->
+      <section id="tab-transfers" class="panel tab-panel">
+        <div class="table-toolbar">
+          <span id="tx-status" class="muted">Loading transfers…</span>
+          <div class="mini-filters">
+            <button class="filter-chip active" data-filter="ALL" type="button">All</button>
+            <button class="filter-chip" data-filter="MINT" type="button">Mint</button>
+            <button class="filter-chip" data-filter="TRANSFER" type="button">Transfer</button>
+            <button class="filter-chip" data-filter="BURN" type="button">Burn</button>
           </div>
         </div>
-
-        <div class="table-scroll">
-          <table class="ledger-table">
+        <div class="table-wrap">
+          <table class="data-table">
             <thead>
               <tr>
-                <th>Event</th>
-                <th>Tx Hash</th>
+                <th>Txn Hash</th>
+                <th>Method</th>
+                <th>Block</th>
                 <th>Age</th>
-                <th>From &rarr; To</th>
-                <th class="num">Amount</th>
+                <th>From</th>
+                <th></th>
+                <th>To</th>
+                <th class="right">Quantity</th>
               </tr>
             </thead>
             <tbody id="tx-tbody">
-              <tr><td colspan="5" class="empty-row">Reading Ethereum Sepolia logs...</td></tr>
+              <tr><td colspan="8" class="empty">Loading Sepolia transfers…</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <!-- Richlist Ledger -->
-      <section class="sheet">
-        <div class="sheet-head">
-          <h2>Holders</h2>
-          <span class="mono muted">Ranked by balance</span>
+      <!-- Tab 2: Holders -->
+      <section id="tab-holders" class="panel tab-panel hidden">
+        <div class="table-toolbar">
+          <span id="holders-status" class="muted">Top token holders</span>
         </div>
-        <div class="table-scroll">
-          <table class="ledger-table">
+        <div class="table-wrap">
+          <table class="data-table">
             <thead>
               <tr>
-                <th>#</th>
-                <th>Account</th>
-                <th class="num">Balance</th>
-                <th class="num">Share</th>
+                <th>Rank</th>
+                <th>Address</th>
+                <th class="right">Quantity</th>
+                <th class="right">Percentage</th>
               </tr>
             </thead>
             <tbody id="holders-tbody">
-              <tr><td colspan="4" class="empty-row">Computing balances...</td></tr>
+              <tr><td colspan="4" class="empty">Loading holders…</td></tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- Tab 3: Write Contract (local browser signer for Supreme Authority / Minter / Burner) -->
+      <section id="tab-contract" class="panel tab-panel hidden">
+        <div class="panel-body contract-panel">
+          <div id="auth-unlock-box" class="connect-bar">
+            <div class="connect-note">
+              Connect a signer locally in your browser to interact with the contract. Private keys stay in tab memory only and are never saved or transmitted.
+            </div>
+            <div class="connect-inputs">
+              <input id="auth-key-input" type="password" class="field mono" placeholder="Private key (0x…)" autocomplete="off" spellcheck="false" />
+              <button id="btn-auth-unlock-key" class="btn-primary" type="button">Use Private Key</button>
+              <button id="btn-auth-unlock-mm" class="btn-sm" type="button">Connect MetaMask</button>
+            </div>
+          </div>
+
+          <div id="auth-connected-bar" class="connected-bar hidden">
+            <span id="auth-wallet-bar" class="mono"></span>
+            <button id="btn-auth-lock" class="btn-sm" type="button">Disconnect &amp; Wipe Key</button>
+          </div>
+
+          <div id="auth-log" class="tx-notice mono"></div>
+
+          <div class="fn-list">
+            <!-- 1. Roles -->
+            <details class="fn-item" open>
+              <summary class="fn-head">1. Minter &amp; Burner Permissions <span class="fn-role">onlyOwner</span></summary>
+              <div class="fn-body">
+                <label class="fn-label" for="cb-addr">account (address)</label>
+                <input id="cb-addr" type="text" class="field mono" placeholder="0x…" spellcheck="false" />
+                <div class="fn-actions">
+                  <button id="btn-grant-minter" class="btn-primary" type="button">grantMinter</button>
+                  <button id="btn-revoke-minter" class="btn-danger" type="button">revokeMinter</button>
+                  <button id="btn-grant-burner" class="btn-primary" type="button">grantBurner</button>
+                  <button id="btn-revoke-burner" class="btn-danger" type="button">revokeBurner</button>
+                  <button id="btn-cb-check" class="btn-sm" type="button">Query Roles</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 2. Daily Mint Limit -->
+            <details class="fn-item">
+              <summary class="fn-head">2. setDailyMintLimit <span class="fn-role">onlyOwner</span></summary>
+              <div class="fn-body">
+                <div class="muted mono" id="auth-current-limit" style="margin-bottom:6px">Current dailyMintLimit: —</div>
+                <label class="fn-label" for="limit-amount">newDailyMintLimit (BOIL per 24h)</label>
+                <input id="limit-amount" type="number" min="0" step="any" class="field mono" placeholder="1000" />
+                <div class="fn-actions">
+                  <button id="btn-set-limit" class="btn-primary" type="button">Write</button>
+                  <button id="btn-freeze-limit" class="btn-sm" type="button">Set 0 (Freeze)</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 3. Transfer Tax -->
+            <details class="fn-item">
+              <summary class="fn-head">3. setTransferTaxBps <span class="fn-role">onlyMinter</span></summary>
+              <div class="fn-body">
+                <label class="fn-label" for="tax-percent">taxPercent (0–50%)</label>
+                <input id="tax-percent" type="number" min="0" max="50" step="1" class="field mono" placeholder="5" />
+                <div class="fn-actions">
+                  <button id="btn-set-tax" class="btn-primary" type="button">Write</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 4. Mint -->
+            <details class="fn-item">
+              <summary class="fn-head">4. mint <span class="fn-role">onlyMinter</span></summary>
+              <div class="fn-body">
+                <label class="fn-label" for="mint-to">to (address)</label>
+                <input id="mint-to" type="text" class="field mono" placeholder="0x…" spellcheck="false" />
+                <label class="fn-label" for="mint-amount">amount (BOIL)</label>
+                <input id="mint-amount" type="number" min="0" step="any" class="field mono" placeholder="100" />
+                <label class="fn-label" for="mint-reason">reason (string)</label>
+                <input id="mint-reason" type="text" class="field mono" value="central_bank" />
+                <div class="fn-actions">
+                  <button id="btn-do-mint" class="btn-primary" type="button">Write</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 5. Admin Burn -->
+            <details class="fn-item">
+              <summary class="fn-head">5. adminBurn <span class="fn-role">onlyBurner</span></summary>
+              <div class="fn-body">
+                <label class="fn-label" for="burn-target">target (address)</label>
+                <input id="burn-target" type="text" class="field mono" placeholder="0x…" spellcheck="false" />
+                <label class="fn-label" for="burn-percent">percent (1–100%)</label>
+                <input id="burn-percent" type="number" min="1" max="100" step="1" class="field mono" placeholder="10" />
+                <div class="fn-actions">
+                  <button id="btn-do-burn" class="btn-danger" type="button">Write</button>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
       </section>
     </div>
   </main>
 
-  <script src="config.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
