@@ -8,11 +8,11 @@ window.BOILERSCAN_CONFIG = {
   RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com",
   ETHERSCAN_BASE: "https://sepolia.etherscan.io",
 
-  // Current live BoilerCoin contract address (can also override via ?contract=0x... in the URL)
-  CONTRACT_ADDRESS: "0x0FBeBE5eAD8eB506b0A1C0317862E86995296d77",
+  // Permanent BoilerCoin v1.2.0 UUPS proxy address (can also override via ?contract=0x... in the URL)
+  CONTRACT_ADDRESS: "0x5c9bf8824B56E553A2fC3B9706BD2d59Cba5d49d",
 
   // Approximate block the contract was deployed at (speeds up full history scanning)
-  DEPLOY_BLOCK: 12433600,
+  DEPLOY_BLOCK: 12437150,
 
   // Fallback token logo if on-chain tokenLogoURI() is empty
   FALLBACK_LOGO_URL:
