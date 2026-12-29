@@ -40,11 +40,31 @@
     "event AdminBurn(address indexed target, uint256 burnedAmount)",
     "event UsernameRegistered(address indexed account, string username)",
     "event TrashArtifactCertified(uint256 indexed id, address indexed minter, string itemName, string note)",
-    "event DocumentNotarized(uint256 indexed id, address indexed signer, string title, bytes32 indexed docHash)"
+    "event DocumentNotarized(uint256 indexed id, address indexed signer, string title, bytes32 indexed docHash)",
+    "event LoanOffered(uint256 indexed id, address indexed lender, address indexed borrower, uint256 principal, uint256 totalOwed, uint256 interestBps, uint256 durationSeconds)",
+    "event LoanAccepted(uint256 indexed id, address indexed lender, address indexed borrower, uint256 principal, uint256 totalOwed, uint256 dueAt)",
+    "event LoanRepaid(uint256 indexed id, address indexed lender, address indexed borrower, uint256 totalPaid)",
+    "event LoanDefaulted(uint256 indexed id, address indexed lender, address indexed borrower, uint256 totalOwed, uint256 seizedAmount)",
+    "event LoanForgiven(uint256 indexed id, address indexed lender, address indexed borrower)",
+    "event LoanCancelled(uint256 indexed id, address indexed lender)",
+    "event VaultLocked(uint256 indexed id, address indexed depositor, uint256 amount, uint256 unlockAt)",
+    "event VaultClaimed(uint256 indexed id, address indexed depositor, uint256 amount)",
+    "event VaultBrokenEarly(uint256 indexed id, address indexed depositor, uint256 payout, uint256 penalty)",
+    "event InvoiceCreated(uint256 indexed id, address indexed issuer, address indexed payer, uint256 amount, string memo)",
+    "event InvoicePaid(uint256 indexed id, address indexed issuer, address indexed payer, uint256 amount)",
+    "event InvoiceCancelled(uint256 indexed id, address indexed issuer)"
   ];
 
   const provider = new ethers.JsonRpcProvider(cfg.RPC_URL);
   const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, provider);
+  let pendingTxPollTimer = null;
+
+  function clearPendingTxPoll() {
+    if (pendingTxPollTimer) {
+      clearTimeout(pendingTxPollTimer);
+      pendingTxPollTimer = null;
+    }
+  }
 
   const state = {
     symbol: "BOIL",
@@ -147,6 +167,7 @@
 
   // Main view switching (Token Tracker vs Address/Tx Detail page)
   function showTokenView() {
+    clearPendingTxPoll();
     $("detail-view").classList.add("hidden");
     $("token-view").classList.remove("hidden");
     history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -519,6 +540,7 @@
   }
 
   async function inspectQuery(rawQuery, updateHash = true) {
+    clearPendingTxPoll();
     let q = rawQuery.trim();
     if (!q) return;
 
@@ -602,31 +624,141 @@
       if (updateHash) history.replaceState(null, "", `#tx/${q}`);
       title.textContent = "Transaction Details";
       try {
-        const [tx, receipt] = await Promise.all([
+        const [tx, receipt, currentBlock] = await Promise.all([
           provider.getTransaction(q),
-          provider.getTransactionReceipt(q)
+          provider.getTransactionReceipt(q),
+          provider.getBlockNumber().catch(() => null)
         ]);
-        if (!tx) {
-          body.innerHTML = `<div style="color:var(--danger)">Transaction not found on Ethereum Sepolia.</div>`;
+        if (!tx && !receipt) {
+          body.innerHTML = `<div style="color:var(--danger)">Transaction not found on Ethereum Sepolia (it may still be propagating — rechecking…).</div>`;
+          pendingTxPollTimer = setTimeout(() => inspectQuery(q, false), 3000);
           return;
         }
-        const statusHtml = !receipt
-          ? `<span class="method-pill">Pending</span>`
-          : receipt.status === 1
-            ? `<span class="method-pill method-mint">Success</span>`
-            : `<span class="method-pill method-burn">Failed</span>`;
+
+        let blockTimestamp = null;
+        if (receipt && receipt.blockNumber) {
+          try {
+            const blk = await provider.getBlock(receipt.blockNumber);
+            if (blk) blockTimestamp = blk.timestamp;
+          } catch (_) {}
+        }
+
+        const confirmations = receipt && currentBlock && currentBlock >= receipt.blockNumber
+          ? (currentBlock - receipt.blockNumber + 1)
+          : 0;
+
+        let statusHtml;
+        if (!receipt) {
+          statusHtml = `<span class="method-pill">Pending — waiting for Sepolia block…</span>`;
+        } else if (receipt.status === 1) {
+          statusHtml = `<span class="method-pill method-mint">Success</span> <span class="muted">(${confirmations.toLocaleString()} block confirmation${confirmations === 1 ? "" : "s"})</span>`;
+        } else {
+          statusHtml = `<span class="method-pill method-burn">Failed (Reverted)</span> <span class="muted">Transaction reverted on-chain — no tokens were moved.</span>`;
+        }
+
+        // Decode BoilerCoin contract events from the confirmed receipt (keeping bribes discreet)
+        const decodedLines = [];
+        if (receipt && receipt.status === 1 && Array.isArray(receipt.logs)) {
+          const parsedLogs = [];
+          let isBribeTx = false;
+          for (const log of receipt.logs) {
+            if (log.address.toLowerCase() !== CONTRACT_ADDRESS.toLowerCase()) continue;
+            try {
+              const parsed = contract.interface.parseLog(log);
+              if (!parsed) continue;
+              if (parsed.name === "VillagerBribed") {
+                isBribeTx = true;
+              }
+              parsedLogs.push(parsed);
+            } catch (_) {}
+          }
+
+          if (!isBribeTx) {
+            for (const p of parsedLogs) {
+              if (p.name === "Transfer") {
+                const from = p.args.from;
+                const to = p.args.to;
+                const amt = fmtBoil(p.args.value, 4);
+                decodedLines.push(
+                  `Transfer <strong>${amt} ${escapeHtml(state.symbol)}</strong> from <button class="link-btn" data-addr="${from}">${escapeHtml(shortAddr(from))}</button> &rarr; <button class="link-btn" data-addr="${to}">${escapeHtml(shortAddr(to))}</button>`
+                );
+              } else if (p.name === "DocumentNotarized") {
+                decodedLines.push(
+                  `Notarized Document #${Number(p.args.id)}: <strong>${escapeHtml(p.args.title)}</strong> (hash <code>${shortHash(p.args.docHash)}</code>)`
+                );
+              } else if (p.name === "TrashArtifactCertified") {
+                decodedLines.push(
+                  `Certified Artifact #${Number(p.args.id)}: <strong>${escapeHtml(p.args.itemName)}</strong>${p.args.note ? ` — "${escapeHtml(p.args.note)}"` : ""}`
+                );
+              } else if (p.name === "LoanOffered") {
+                decodedLines.push(
+                  `Loan #${Number(p.args.id)} Offered: <strong>${fmtBoil(p.args.principal, 2)} &rarr; ${fmtBoil(p.args.totalOwed, 2)} ${escapeHtml(state.symbol)}</strong> (${(Number(p.args.interestBps) / 100).toFixed(0)}% interest)`
+                );
+              } else if (p.name === "LoanAccepted") {
+                decodedLines.push(
+                  `Loan #${Number(p.args.id)} Accepted by <button class="link-btn" data-addr="${p.args.borrower}">${escapeHtml(shortAddr(p.args.borrower))}</button>`
+                );
+              } else if (p.name === "LoanRepaid") {
+                decodedLines.push(
+                  `Loan #${Number(p.args.id)} Repaid: <strong>${fmtBoil(p.args.totalPaid, 2)} ${escapeHtml(state.symbol)}</strong>`
+                );
+              } else if (p.name === "LoanDefaulted") {
+                decodedLines.push(
+                  `Loan #${Number(p.args.id)} Defaulted — Garnished <strong>${fmtBoil(p.args.seizedAmount, 2)}</strong> / ${fmtBoil(p.args.totalOwed, 2)} ${escapeHtml(state.symbol)}`
+                );
+              } else if (p.name === "LoanForgiven") {
+                decodedLines.push(`Loan #${Number(p.args.id)} Forgiven by Lender`);
+              } else if (p.name === "VaultLocked") {
+                decodedLines.push(`Savings Vault #${Number(p.args.id)} Locked: <strong>${fmtBoil(p.args.amount, 2)} ${escapeHtml(state.symbol)}</strong>`);
+              } else if (p.name === "VaultClaimed") {
+                decodedLines.push(`Savings Vault #${Number(p.args.id)} Claimed: <strong>${fmtBoil(p.args.amount, 2)} ${escapeHtml(state.symbol)}</strong>`);
+              } else if (p.name === "VaultBrokenEarly") {
+                decodedLines.push(`Savings Vault #${Number(p.args.id)} Broken Early: returned <strong>${fmtBoil(p.args.payout, 2)}</strong>, 10% penalty <strong>${fmtBoil(p.args.penalty, 2)} ${escapeHtml(state.symbol)}</strong>`);
+              } else if (p.name === "InvoiceCreated") {
+                decodedLines.push(`Invoice #${Number(p.args.id)} Issued: <strong>${fmtBoil(p.args.amount, 2)} ${escapeHtml(state.symbol)}</strong>${p.args.memo ? ` — "${escapeHtml(p.args.memo)}"` : ""}`);
+              } else if (p.name === "InvoicePaid") {
+                decodedLines.push(`Invoice #${Number(p.args.id)} Paid: <strong>${fmtBoil(p.args.amount, 2)} ${escapeHtml(state.symbol)}</strong>`);
+              }
+            }
+          }
+        }
+
+        const feeWei = receipt && receipt.gasUsed && (receipt.gasPrice || tx?.gasPrice)
+          ? receipt.gasUsed * (receipt.gasPrice || tx.gasPrice)
+          : null;
+        const feeRow = feeWei !== null
+          ? `<tr><td class="detail-k">Transaction Fee:</td><td class="detail-v mono">${Number(ethers.formatEther(feeWei)).toFixed(7)} Sepolia ETH</td></tr>`
+          : "";
+        const timeRow = blockTimestamp
+          ? `<tr><td class="detail-k">Timestamp:</td><td class="detail-v">${fmtAge(blockTimestamp)} <span class="muted">(${new Date(blockTimestamp * 1000).toLocaleString()})</span></td></tr>`
+          : "";
+        const actionsRow = decodedLines.length
+          ? `<tr><td class="detail-k">Confirmed Actions:</td><td class="detail-v">${decodedLines.map((l) => `<div style="margin:2px 0">${l}</div>`).join("")}</td></tr>`
+          : "";
+
+        const fromAddr = tx ? tx.from : receipt.from;
+        const toAddr = tx ? tx.to : receipt.to;
+        const valueEth = tx ? ethers.formatEther(tx.value) : "0";
 
         body.innerHTML = `
           <table class="detail-table">
             <tr><td class="detail-k">Transaction Hash:</td><td class="detail-v mono">${escapeHtml(q)} <a class="inline-action" href="${cfg.ETHERSCAN_BASE}/tx/${q}" target="_blank" rel="noopener">View on Etherscan ↗</a></td></tr>
             <tr><td class="detail-k">Status:</td><td class="detail-v">${statusHtml}</td></tr>
-            <tr><td class="detail-k">Block:</td><td class="detail-v mono">${receipt ? receipt.blockNumber : "Pending"}</td></tr>
-            <tr><td class="detail-k">From:</td><td class="detail-v mono"><button class="link-btn" data-addr="${tx.from}">${escapeHtml(tx.from)}</button></td></tr>
-            <tr><td class="detail-k">To:</td><td class="detail-v mono">${tx.to ? `<button class="link-btn" data-addr="${tx.to}">${escapeHtml(tx.to)}</button>` : "(Contract Creation)"}</td></tr>
-            <tr><td class="detail-k">Value:</td><td class="detail-v mono">${ethers.formatEther(tx.value)} Sepolia ETH</td></tr>
+            <tr><td class="detail-k">Block:</td><td class="detail-v mono">${receipt ? `<a href="${cfg.ETHERSCAN_BASE}/block/${receipt.blockNumber}" target="_blank" rel="noopener">${receipt.blockNumber}</a>` : "Pending"}</td></tr>
+            ${timeRow}
+            ${actionsRow}
+            <tr><td class="detail-k">From:</td><td class="detail-v mono"><button class="link-btn" data-addr="${fromAddr}">${escapeHtml(shortAddr(fromAddr))}</button> <span class="muted">(${escapeHtml(fromAddr)})</span></td></tr>
+            <tr><td class="detail-k">To:</td><td class="detail-v mono">${toAddr ? `<button class="link-btn" data-addr="${toAddr}">${escapeHtml(shortAddr(toAddr))}</button> <span class="muted">(${escapeHtml(toAddr)})</span>` : "(Contract Creation)"}</td></tr>
+            <tr><td class="detail-k">Value:</td><td class="detail-v mono">${valueEth} Sepolia ETH</td></tr>
             <tr><td class="detail-k">Gas Used:</td><td class="detail-v mono">${receipt ? receipt.gasUsed.toLocaleString() : "—"}</td></tr>
+            ${feeRow}
           </table>
         `;
+
+        // Auto-poll every 3s while pending until included in a Sepolia block
+        if (!receipt) {
+          pendingTxPollTimer = setTimeout(() => inspectQuery(q, false), 3000);
+        }
       } catch (err) {
         body.innerHTML = `<div style="color:var(--danger)">Error: ${escapeHtml(err.message)}</div>`;
       }
@@ -727,9 +859,13 @@
       authLog(`Sending ${escapeHtml(label)}…`);
       const writable = contract.connect(activeSigner);
       const tx = await fn(writable);
-      authLog(`Submitted ${escapeHtml(label)} — confirming… <button class="link-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button>`);
-      await tx.wait();
-      authLog(`<span style="color:var(--ok)">Confirmed: ${escapeHtml(label)}</span> — <button class="link-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button>`);
+      authLog(`Pending in mempool (${escapeHtml(label)}) — waiting for Sepolia block… <button class="link-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button>`);
+      const receipt = await tx.wait(1);
+      if (!receipt || receipt.status !== 1) {
+        authLog(`<span style="color:var(--danger)">Reverted on-chain: ${escapeHtml(label)}</span> — <button class="link-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button>`);
+        return;
+      }
+      authLog(`<span style="color:var(--ok)">Confirmed in block #${receipt.blockNumber}: ${escapeHtml(label)}</span> — <button class="link-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button>`);
       refreshAll();
       refreshAuthorityStatus();
     } catch (err) {
