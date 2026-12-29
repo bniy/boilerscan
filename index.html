@@ -6,7 +6,7 @@
   <title>BoilerCoin (BOIL) Token Tracker | BoilerScan</title>
   <meta name="description" content="BoilerCoin (BOIL) ERC-20 Token Tracker on Ethereum Sepolia." />
   <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=64" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
@@ -121,6 +121,7 @@
       <div class="tabs-bar" role="tablist">
         <button class="main-tab active" data-tab="transfers" type="button">Transfers</button>
         <button class="main-tab" data-tab="holders" type="button">Holders</button>
+        <button class="main-tab" data-tab="loans" type="button">Loans</button>
         <button class="main-tab" data-tab="artifacts" type="button">Artifacts</button>
         <button class="main-tab" data-tab="contract" type="button">Write Contract</button>
       </div>
@@ -179,7 +180,31 @@
         </div>
       </section>
 
-      <!-- Tab 3: Certified Trash Artifacts -->
+      <!-- Tab 3: On-Chain Loans -->
+      <section id="tab-loans" class="panel tab-panel hidden">
+        <div class="table-toolbar">
+          <span id="loans-status" class="muted">On-chain P2P loans (/boil loan)</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Lender</th>
+                <th>Borrower</th>
+                <th class="right">Principal &rarr; Owed</th>
+                <th class="right">Interest</th>
+                <th>Status / Due</th>
+              </tr>
+            </thead>
+            <tbody id="loans-tbody">
+              <tr><td colspan="6" class="empty">No on-chain loans yet. Offer one with /boil loan offer in-game!</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 4: Certified Trash Artifacts & Notarized Documents -->
       <section id="tab-artifacts" class="panel tab-panel hidden">
         <div class="table-toolbar">
           <span id="artifacts-status" class="muted">Certified on-chain Minecraft items (/boil certify)</span>
@@ -302,7 +327,7 @@
     </div>
   </main>
 
-  <script src="config.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="config.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

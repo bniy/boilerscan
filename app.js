@@ -30,12 +30,17 @@
     "function mint(address to, uint256 amount, string reason)",
     "function adminBurn(address target, uint256 bps)",
     "function mcUsername(address) view returns (string)",
+    "function nextLoanId() view returns (uint256)",
+    "function loans(uint256) view returns (uint256 id, address lender, address borrower, uint256 principal, uint256 totalOwed, uint256 interestBps, uint256 durationSeconds, uint256 dueAt, uint8 status)",
+    "function loansRepaidCount(address) view returns (uint256)",
+    "function loansDefaultedCount(address) view returns (uint256)",
     "event Transfer(address indexed from, address indexed to, uint256 value)",
     "event ServerMint(address indexed to, uint256 amount, string reason)",
     "event VillagerBribed(address indexed briber, address indexed recipient, uint256 amount)",
     "event AdminBurn(address indexed target, uint256 burnedAmount)",
     "event UsernameRegistered(address indexed account, string username)",
-    "event TrashArtifactCertified(uint256 indexed id, address indexed minter, string itemName, string note)"
+    "event TrashArtifactCertified(uint256 indexed id, address indexed minter, string itemName, string note)",
+    "event DocumentNotarized(uint256 indexed id, address indexed signer, string title, bytes32 indexed docHash)"
   ];
 
   const provider = new ethers.JsonRpcProvider(cfg.RPC_URL);
@@ -49,6 +54,8 @@
     totalSupply: 0n,
     recentTransfers: [],
     artifacts: [],
+    loans: [],
+    docHashes: new Map(),
     activeFilter: "ALL",
     blockTimestamps: new Map(),
     nameToAddr: new Map(),
@@ -206,12 +213,13 @@
       }
 
       const fromBlock = Math.max(cfg.DEPLOY_BLOCK || 0, blockNumber - 80000);
-      const [transfers, bribes, mints, usernames, artifactLogs] = await Promise.all([
+      const [transfers, bribes, mints, usernames, artifactLogs, docLogs] = await Promise.all([
         queryLogsChunked(contract.filters.Transfer(), fromBlock, blockNumber),
         queryLogsChunked(contract.filters.VillagerBribed(), fromBlock, blockNumber),
         queryLogsChunked(contract.filters.ServerMint(), fromBlock, blockNumber),
         queryLogsChunked(contract.filters.UsernameRegistered(), fromBlock, blockNumber),
-        queryLogsChunked(contract.filters.TrashArtifactCertified(), fromBlock, blockNumber)
+        queryLogsChunked(contract.filters.TrashArtifactCertified(), fromBlock, blockNumber),
+        queryLogsChunked(contract.filters.DocumentNotarized(), fromBlock, blockNumber)
       ]);
 
       // Map on-chain Minecraft usernames -> labels & reverse lookup for search
@@ -224,16 +232,52 @@
         }
       }
 
+      state.docHashes.clear();
+      for (const d of docLogs) {
+        state.docHashes.set(Number(d.args.id), d.args.docHash);
+      }
+
       state.artifacts = artifactLogs
-        .map((a) => ({
-          id: Number(a.args.id),
-          minter: a.args.minter,
-          itemName: a.args.itemName,
-          note: a.args.note || "",
-          txHash: a.transactionHash,
-          blockNumber: a.blockNumber
-        }))
+        .map((a) => {
+          const id = Number(a.args.id);
+          return {
+            id,
+            minter: a.args.minter,
+            itemName: a.args.itemName,
+            note: a.args.note || "",
+            docHash: state.docHashes.get(id) || "",
+            txHash: a.transactionHash,
+            blockNumber: a.blockNumber
+          };
+        })
         .reverse();
+
+      // Load recent on-chain P2P loans (if contract supports v1.2)
+      state.loans = [];
+      try {
+        const nextLoan = Number(await contract.nextLoanId());
+        if (nextLoan > 0) {
+          const startId = Math.max(1, nextLoan - 29);
+          const ids = [];
+          for (let id = nextLoan; id >= startId; id--) ids.push(id);
+          const fetched = await Promise.all(
+            ids.map((id) => contract.loans(id).catch(() => null))
+          );
+          state.loans = fetched
+            .filter((l) => l && Number(l.id) > 0)
+            .map((l) => ({
+              id: Number(l.id),
+              lender: l.lender,
+              borrower: l.borrower,
+              principal: l.principal,
+              totalOwed: l.totalOwed,
+              interestBps: Number(l.interestBps),
+              durationSeconds: Number(l.durationSeconds),
+              dueAt: Number(l.dueAt),
+              status: Number(l.status)
+            }));
+        }
+      } catch (_) {}
 
       // Bribes are hidden from the public BoilerScan ledger
       const bribeTxSet = new Set(bribes.map((l) => l.transactionHash.toLowerCase()));
@@ -275,6 +319,7 @@
       ];
       await fetchBlockTimestamps(blocksNeeded);
       renderTransfers();
+      renderLoans();
       renderArtifacts();
       await renderHolders(transfers);
 
@@ -385,22 +430,76 @@
     }).join("");
   }
 
+  function renderLoans() {
+    const tbody = $("loans-tbody");
+    const status = $("loans-status");
+    if (!tbody) return;
+    if (!state.loans.length) {
+      status.textContent = "On-chain P2P loans (/boil loan)";
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">No on-chain loans yet. Offer one with /boil loan offer in-game!</td></tr>`;
+      return;
+    }
+    status.textContent = `Showing ${state.loans.length} recent loan${state.loans.length === 1 ? "" : "s"}`;
+    const nowSec = Math.floor(Date.now() / 1000);
+    tbody.innerHTML = state.loans.map((l) => {
+      const pct = (l.interestBps / 100).toFixed(0) + "%";
+      let badgeClass = "method-pill";
+      let badgeText = "Unknown";
+      if (l.status === 0) {
+        badgeText = "Pending";
+      } else if (l.status === 1) {
+        if (nowSec > l.dueAt) {
+          badgeClass = "method-pill method-burn";
+          badgeText = "Overdue";
+        } else {
+          const hrs = Math.max(1, Math.ceil((l.dueAt - nowSec) / 3600));
+          badgeText = `Active (${hrs}h left)`;
+        }
+      } else if (l.status === 2) {
+        badgeClass = "method-pill method-mint";
+        badgeText = "Repaid";
+      } else if (l.status === 3) {
+        badgeClass = "method-pill method-burn";
+        badgeText = "Defaulted";
+      } else if (l.status === 4) {
+        badgeText = "Cancelled";
+      } else if (l.status === 5) {
+        badgeClass = "method-pill method-mint";
+        badgeText = "Forgiven";
+      }
+
+      return `
+        <tr>
+          <td class="mono">#${l.id}</td>
+          <td class="mono"><button class="link-btn" data-addr="${l.lender}" title="${l.lender}">${escapeHtml(shortAddr(l.lender))}</button></td>
+          <td class="mono"><button class="link-btn" data-addr="${l.borrower}" title="${l.borrower}">${escapeHtml(shortAddr(l.borrower))}</button></td>
+          <td class="right mono">${fmtBoil(l.principal, 2)} &rarr; <strong>${fmtBoil(l.totalOwed, 2)}</strong> ${escapeHtml(state.symbol)}</td>
+          <td class="right mono">${pct}</td>
+          <td><span class="${badgeClass}">${badgeText}</span></td>
+        </tr>
+      `;
+    }).join("");
+  }
+
   function renderArtifacts() {
     const tbody = $("artifacts-tbody");
     const status = $("artifacts-status");
     if (!tbody) return;
     if (!state.artifacts.length) {
-      status.textContent = "Certified on-chain Minecraft items (/boil certify)";
-      tbody.innerHTML = `<tr><td colspan="6" class="empty">No certified artifacts yet. Hold an item and run /boil certify in-game!</td></tr>`;
+      status.textContent = "Certified on-chain Minecraft items & notarized books (/boil certify)";
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">No certified artifacts yet. Hold an item or Written Book and run /boil certify in-game!</td></tr>`;
       return;
     }
     status.textContent = `A total of ${state.artifacts.length} certified artifact${state.artifacts.length === 1 ? "" : "s"}`;
     tbody.innerHTML = state.artifacts.slice(0, 50).map((a) => {
       const age = fmtAge(state.blockTimestamps.get(a.blockNumber));
+      const docTag = a.docHash
+        ? ` <span class="method-pill method-mint" title="Document Hash: ${escapeHtml(a.docHash)}">Document</span>`
+        : "";
       return `
         <tr>
           <td class="mono">#${a.id}</td>
-          <td><strong>${escapeHtml(a.itemName)}</strong></td>
+          <td><strong>${escapeHtml(a.itemName)}</strong>${docTag}</td>
           <td class="mono"><button class="link-btn" data-addr="${a.minter}" title="${a.minter}">${escapeHtml(shortAddr(a.minter))}</button></td>
           <td class="muted">${a.note ? escapeHtml(a.note) : "—"}</td>
           <td class="mono"><button class="link-btn" data-tx="${a.txHash}">${shortHash(a.txHash)}</button></td>
@@ -408,6 +507,15 @@
         </tr>
       `;
     }).join("");
+  }
+
+  function computeCreditRating(repaid, defaulted) {
+    if (defaulted >= 2) return "F (Serial Defaulter)";
+    if (defaulted === 1) return "D (Defaulted)";
+    if (repaid >= 5) return "AAA (Prime)";
+    if (repaid >= 2) return "AA (Trusted)";
+    if (repaid === 1) return "A (Good)";
+    return "NR (Unrated)";
   }
 
   async function inspectQuery(rawQuery, updateHash = true) {
@@ -432,11 +540,13 @@
       if (updateHash) history.replaceState(null, "", `#address/${q}`);
       title.textContent = `Address ${shortAddr(q)}`;
       try {
-        const [boilBal, ethBal, nonce, onChainName] = await Promise.all([
+        const [boilBal, ethBal, nonce, onChainName, repaidCount, defaultedCount] = await Promise.all([
           contract.balanceOf(q),
           provider.getBalance(q),
           provider.getTransactionCount(q),
-          contract.mcUsername(q).catch(() => "")
+          contract.mcUsername(q).catch(() => ""),
+          contract.loansRepaidCount(q).catch(() => 0n),
+          contract.loansDefaultedCount(q).catch(() => 0n)
         ]);
         if (onChainName) {
           state.labels[q.toLowerCase()] = onChainName;
@@ -465,10 +575,16 @@
         const nameRow = onChainName
           ? `<tr><td class="detail-k">Minecraft Player:</td><td class="detail-v"><strong>${escapeHtml(onChainName)}</strong></td></tr>`
           : "";
+        const repaidNum = Number(repaidCount);
+        const defaultedNum = Number(defaultedCount);
+        const creditRow = (repaidNum > 0 || defaultedNum > 0)
+          ? `<tr><td class="detail-k">Credit Score:</td><td class="detail-v"><span class="method-pill ${defaultedNum > 0 ? "method-burn" : "method-mint"}">${computeCreditRating(repaidNum, defaultedNum)}</span> <span class="muted">(${repaidNum} repaid, ${defaultedNum} defaulted)</span></td></tr>`
+          : "";
 
         body.innerHTML = `
           <table class="detail-table">
             ${nameRow}
+            ${creditRow}
             <tr><td class="detail-k">Address:</td><td class="detail-v mono">${escapeHtml(q)} <a class="inline-action" href="${cfg.ETHERSCAN_BASE}/address/${q}" target="_blank" rel="noopener">View on Etherscan ↗</a></td></tr>
             <tr><td class="detail-k">${escapeHtml(state.symbol)} Balance:</td><td class="detail-v mono"><strong>${fmtBoil(boilBal, 4)} ${escapeHtml(state.symbol)}</strong></td></tr>
             <tr><td class="detail-k">Sepolia ETH Balance:</td><td class="detail-v mono">${Number(ethers.formatEther(ethBal)).toFixed(6)} ETH</td></tr>
