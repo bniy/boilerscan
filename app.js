@@ -29,10 +29,13 @@
     "function setTransferTaxBps(uint256 newTaxBps)",
     "function mint(address to, uint256 amount, string reason)",
     "function adminBurn(address target, uint256 bps)",
+    "function mcUsername(address) view returns (string)",
     "event Transfer(address indexed from, address indexed to, uint256 value)",
     "event ServerMint(address indexed to, uint256 amount, string reason)",
     "event VillagerBribed(address indexed briber, address indexed recipient, uint256 amount)",
-    "event AdminBurn(address indexed target, uint256 burnedAmount)"
+    "event AdminBurn(address indexed target, uint256 burnedAmount)",
+    "event UsernameRegistered(address indexed account, string username)",
+    "event TrashArtifactCertified(uint256 indexed id, address indexed minter, string itemName, string note)"
   ];
 
   const provider = new ethers.JsonRpcProvider(cfg.RPC_URL);
@@ -45,8 +48,10 @@
     owner: null,
     totalSupply: 0n,
     recentTransfers: [],
+    artifacts: [],
     activeFilter: "ALL",
     blockTimestamps: new Map(),
+    nameToAddr: new Map(),
     labels: {
       [DEAD_ADDRESS]: "Null: 0x000…dEaD",
       [ZERO_ADDRESS]: "Null: 0x000…0000"
@@ -201,11 +206,34 @@
       }
 
       const fromBlock = Math.max(cfg.DEPLOY_BLOCK || 0, blockNumber - 80000);
-      const [transfers, bribes, mints] = await Promise.all([
+      const [transfers, bribes, mints, usernames, artifactLogs] = await Promise.all([
         queryLogsChunked(contract.filters.Transfer(), fromBlock, blockNumber),
         queryLogsChunked(contract.filters.VillagerBribed(), fromBlock, blockNumber),
-        queryLogsChunked(contract.filters.ServerMint(), fromBlock, blockNumber)
+        queryLogsChunked(contract.filters.ServerMint(), fromBlock, blockNumber),
+        queryLogsChunked(contract.filters.UsernameRegistered(), fromBlock, blockNumber),
+        queryLogsChunked(contract.filters.TrashArtifactCertified(), fromBlock, blockNumber)
       ]);
+
+      // Map on-chain Minecraft usernames -> labels & reverse lookup for search
+      for (const u of usernames) {
+        const acct = u.args.account.toLowerCase();
+        const uname = u.args.username;
+        if (uname) {
+          state.labels[acct] = uname;
+          state.nameToAddr.set(uname.toLowerCase(), u.args.account);
+        }
+      }
+
+      state.artifacts = artifactLogs
+        .map((a) => ({
+          id: Number(a.args.id),
+          minter: a.args.minter,
+          itemName: a.args.itemName,
+          note: a.args.note || "",
+          txHash: a.transactionHash,
+          blockNumber: a.blockNumber
+        }))
+        .reverse();
 
       // Bribes are hidden from the public BoilerScan ledger
       const bribeTxSet = new Set(bribes.map((l) => l.transactionHash.toLowerCase()));
@@ -241,8 +269,13 @@
 
       $("stat-transfers").textContent = state.recentTransfers.length.toLocaleString();
 
-      await fetchBlockTimestamps(state.recentTransfers.slice(0, 40).map((t) => t.blockNumber));
+      const blocksNeeded = [
+        ...state.recentTransfers.slice(0, 40).map((t) => t.blockNumber),
+        ...state.artifacts.slice(0, 40).map((a) => a.blockNumber)
+      ];
+      await fetchBlockTimestamps(blocksNeeded);
       renderTransfers();
+      renderArtifacts();
       await renderHolders(transfers);
 
       $("tx-status").textContent = `Showing latest ${Math.min(40, state.recentTransfers.length)} of ${state.recentTransfers.length} transfers`;
@@ -352,9 +385,42 @@
     }).join("");
   }
 
+  function renderArtifacts() {
+    const tbody = $("artifacts-tbody");
+    const status = $("artifacts-status");
+    if (!tbody) return;
+    if (!state.artifacts.length) {
+      status.textContent = "Certified on-chain Minecraft items (/boil certify)";
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">No certified artifacts yet. Hold an item and run /boil certify in-game!</td></tr>`;
+      return;
+    }
+    status.textContent = `A total of ${state.artifacts.length} certified artifact${state.artifacts.length === 1 ? "" : "s"}`;
+    tbody.innerHTML = state.artifacts.slice(0, 50).map((a) => {
+      const age = fmtAge(state.blockTimestamps.get(a.blockNumber));
+      return `
+        <tr>
+          <td class="mono">#${a.id}</td>
+          <td><strong>${escapeHtml(a.itemName)}</strong></td>
+          <td class="mono"><button class="link-btn" data-addr="${a.minter}" title="${a.minter}">${escapeHtml(shortAddr(a.minter))}</button></td>
+          <td class="muted">${a.note ? escapeHtml(a.note) : "—"}</td>
+          <td class="mono"><button class="link-btn" data-tx="${a.txHash}">${shortHash(a.txHash)}</button></td>
+          <td class="muted">${age}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
   async function inspectQuery(rawQuery, updateHash = true) {
-    const q = rawQuery.trim();
+    let q = rawQuery.trim();
     if (!q) return;
+
+    // Allow searching directly by registered Minecraft username
+    if (!ethers.isAddress(q) && !/^0x[0-9a-fA-F]{64}$/.test(q)) {
+      const resolved = state.nameToAddr.get(q.toLowerCase());
+      if (resolved) {
+        q = resolved;
+      }
+    }
 
     $("token-view").classList.add("hidden");
     $("detail-view").classList.remove("hidden");
@@ -366,11 +432,16 @@
       if (updateHash) history.replaceState(null, "", `#address/${q}`);
       title.textContent = `Address ${shortAddr(q)}`;
       try {
-        const [boilBal, ethBal, nonce] = await Promise.all([
+        const [boilBal, ethBal, nonce, onChainName] = await Promise.all([
           contract.balanceOf(q),
           provider.getBalance(q),
-          provider.getTransactionCount(q)
+          provider.getTransactionCount(q),
+          contract.mcUsername(q).catch(() => "")
         ]);
+        if (onChainName) {
+          state.labels[q.toLowerCase()] = onChainName;
+          title.textContent = `${onChainName} (${q.slice(0, 8)}…${q.slice(-4)})`;
+        }
         const related = state.recentTransfers
           .filter((t) => t.from.toLowerCase() === q.toLowerCase() || t.to.toLowerCase() === q.toLowerCase())
           .slice(0, 15);
@@ -391,8 +462,13 @@
               </tr>`).join("") + `</tbody></table></div>`
           : `<div class="muted" style="margin-top:14px">No recent ${escapeHtml(state.symbol)} transfers found.</div>`;
 
+        const nameRow = onChainName
+          ? `<tr><td class="detail-k">Minecraft Player:</td><td class="detail-v"><strong>${escapeHtml(onChainName)}</strong></td></tr>`
+          : "";
+
         body.innerHTML = `
           <table class="detail-table">
+            ${nameRow}
             <tr><td class="detail-k">Address:</td><td class="detail-v mono">${escapeHtml(q)} <a class="inline-action" href="${cfg.ETHERSCAN_BASE}/address/${q}" target="_blank" rel="noopener">View on Etherscan ↗</a></td></tr>
             <tr><td class="detail-k">${escapeHtml(state.symbol)} Balance:</td><td class="detail-v mono"><strong>${fmtBoil(boilBal, 4)} ${escapeHtml(state.symbol)}</strong></td></tr>
             <tr><td class="detail-k">Sepolia ETH Balance:</td><td class="detail-v mono">${Number(ethers.formatEther(ethBal)).toFixed(6)} ETH</td></tr>

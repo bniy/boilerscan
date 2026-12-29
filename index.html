@@ -6,7 +6,7 @@
   <title>BoilerCoin (BOIL) Token Tracker | BoilerScan</title>
   <meta name="description" content="BoilerCoin (BOIL) ERC-20 Token Tracker on Ethereum Sepolia." />
   <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=64" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
@@ -40,7 +40,7 @@
         <input
           id="search-input"
           type="text"
-          placeholder="Search by Address / Txn Hash"
+          placeholder="Search by Username / Address / Txn Hash"
           autocomplete="off"
           spellcheck="false"
         />
@@ -121,6 +121,7 @@
       <div class="tabs-bar" role="tablist">
         <button class="main-tab active" data-tab="transfers" type="button">Transfers</button>
         <button class="main-tab" data-tab="holders" type="button">Holders</button>
+        <button class="main-tab" data-tab="artifacts" type="button">Artifacts</button>
         <button class="main-tab" data-tab="contract" type="button">Write Contract</button>
       </div>
 
@@ -178,7 +179,31 @@
         </div>
       </section>
 
-      <!-- Tab 3: Write Contract (local browser signer for Supreme Authority / Minter / Burner) -->
+      <!-- Tab 3: Certified Trash Artifacts -->
+      <section id="tab-artifacts" class="panel tab-panel hidden">
+        <div class="table-toolbar">
+          <span id="artifacts-status" class="muted">Certified on-chain Minecraft items (/boil certify)</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Item</th>
+                <th>Certified By</th>
+                <th>Note</th>
+                <th>Txn Hash</th>
+                <th>Age</th>
+              </tr>
+            </thead>
+            <tbody id="artifacts-tbody">
+              <tr><td colspan="6" class="empty">No certified artifacts yet. Hold an item and run /boil certify in-game!</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 4: Write Contract (local browser signer for Supreme Authority / Minter / Burner) -->
       <section id="tab-contract" class="panel tab-panel hidden">
         <div class="panel-body contract-panel">
           <div id="auth-unlock-box" class="connect-bar">
@@ -277,7 +302,7 @@
     </div>
   </main>
 
-  <script src="config.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="config.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
