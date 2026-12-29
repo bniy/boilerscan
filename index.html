@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
@@ -85,23 +85,18 @@
       <div id="inspector-body" class="inspector-body"></div>
     </section>
 
-    <!-- Single unified ledger summary strip (instead of floating dashboard cards) -->
+    <!-- Unified ledger summary strip (3 columns, no burned amount shown) -->
     <section class="sheet summary-sheet" aria-label="Token Overview">
-      <div class="summary-row">
+      <div class="summary-row summary-row-3">
         <div class="metric">
           <div class="label-cap">Total Supply</div>
           <div id="stat-supply" class="metric-val mono">—</div>
-          <div id="stat-circulating" class="metric-sub mono">Circulating: —</div>
+          <div id="stat-circulating" class="metric-sub mono">Players hold: —</div>
         </div>
         <div class="metric">
           <div class="label-cap">Treasury Reserve</div>
           <div id="stat-treasury" class="metric-val mono">—</div>
           <div class="metric-sub">Central bank holdings</div>
-        </div>
-        <div class="metric">
-          <div class="label-cap">Incinerated (0x...dEaD)</div>
-          <div id="stat-burned" class="metric-val mono val-burn">—</div>
-          <div class="metric-sub">Permanently removed</div>
         </div>
         <div class="metric">
           <div class="label-cap">Transfer Tax / Holders</div>
@@ -111,16 +106,14 @@
       </div>
 
       <!-- Proportional supply distribution bar -->
-      <div class="supply-bar-wrap" title="Supply distribution: Players vs Treasury vs Burned">
+      <div class="supply-bar-wrap" title="Supply distribution: Players vs Treasury">
         <div class="supply-bar">
           <div id="bar-players" class="seg seg-players" style="width: 0%"></div>
           <div id="bar-treasury" class="seg seg-treasury" style="width: 100%"></div>
-          <div id="bar-burned" class="seg seg-burned" style="width: 0%"></div>
         </div>
         <div class="supply-legend">
           <span><i class="swatch swatch-players"></i>In Circulation (Players)</span>
           <span><i class="swatch swatch-treasury"></i>Central Bank Treasury</span>
-          <span><i class="swatch swatch-burned"></i>Burned (0x...dEaD)</span>
         </div>
       </div>
     </section>
@@ -138,7 +131,6 @@
             <button class="tab active" data-filter="ALL" type="button">All</button>
             <button class="tab" data-filter="MINT" type="button">Mints</button>
             <button class="tab" data-filter="TRANSFER" type="button">Transfers</button>
-            <button class="tab" data-filter="BRIBE" type="button">Bribes</button>
             <button class="tab" data-filter="BURN" type="button">Burns</button>
           </div>
         </div>
@@ -186,7 +178,7 @@
     </div>
   </main>
 
-  <script src="config.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

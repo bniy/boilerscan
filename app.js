@@ -159,7 +159,6 @@
       }
 
       $("stat-supply").textContent = `${fmtBoil(totalSupply, 2)} ${state.symbol}`;
-      $("stat-burned").textContent = `${fmtBoil(deadBal, 2)} ${state.symbol}`;
 
       // Owner & Treasury reserve
       let treasuryBal = 0n;
@@ -178,12 +177,12 @@
         : 0n;
       $("stat-circulating").textContent = `Players hold: ${fmtBoil(circulating, 2)} ${state.symbol}`;
 
-      // Update proportional supply bar
-      if (totalSupply > 0n) {
-        const pct = (part) => Number((part * 10000n) / totalSupply) / 100;
+      // Update proportional supply bar (Players vs Treasury)
+      const visibleSupply = circulating + treasuryBal;
+      if (visibleSupply > 0n) {
+        const pct = (part) => Number((part * 10000n) / visibleSupply) / 100;
         $("bar-players").style.width = `${pct(circulating)}%`;
         $("bar-treasury").style.width = `${pct(treasuryBal)}%`;
-        $("bar-burned").style.width = `${pct(deadBal)}%`;
       }
 
       try {
@@ -208,6 +207,7 @@
         queryLogsChunked(contract.filters.ServerMint(), fromBlock, blockNumber)
       ]);
 
+      // Bribes are intentionally omitted from the public BoilerScan feed
       const bribeTxSet = new Set(bribes.map((l) => l.transactionHash.toLowerCase()));
       const mintReasonMap = new Map();
       for (const m of mints) {
@@ -215,6 +215,7 @@
       }
 
       state.recentTransfers = transfers
+        .filter((log) => !bribeTxSet.has(log.transactionHash.toLowerCase()))
         .map((log) => {
           const from = log.args.from;
           const to = log.args.to;
@@ -225,7 +226,6 @@
           let kind = "TRANSFER";
           if (from.toLowerCase() === ZERO_ADDRESS) kind = "MINT";
           else if (to.toLowerCase() === DEAD_ADDRESS || to.toLowerCase() === ZERO_ADDRESS) kind = "BURN";
-          else if (bribeTxSet.has(lowerHash)) kind = "BRIBE";
 
           const numVal = Number(ethers.formatUnits(value, state.decimals));
           const isWhale = kind !== "MINT" && numVal >= (cfg.WHALE_THRESHOLD_BOIL || 500);
