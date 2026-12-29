@@ -31,29 +31,72 @@
     decimals: 18,
     logoUrl: cfg.FALLBACK_LOGO_URL,
     owner: null,
+    totalSupply: 0n,
     recentTransfers: [],
-    labels: { ...(cfg.KNOWN_LABELS || {}) }
+    activeFilter: "ALL",
+    currentInspection: null,
+    blockTimestamps: new Map(),
+    labels: {
+      [DEAD_ADDRESS]: "0x...dEaD (Burn Pit)",
+      [ZERO_ADDRESS]: "Genesis Mint"
+    }
   };
 
-  // DOM helpers
+  // Merge user-configured labels (strip emojis if any)
+  if (cfg.KNOWN_LABELS) {
+    for (const [k, v] of Object.entries(cfg.KNOWN_LABELS)) {
+      const lower = k.toLowerCase();
+      if (lower !== DEAD_ADDRESS && lower !== ZERO_ADDRESS) {
+        state.labels[lower] = v;
+      }
+    }
+  }
+
   const $ = (id) => document.getElementById(id);
+
+  // Theme management (defaults to warm paper light ledger)
+  function applyTheme(theme) {
+    if (theme === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+      $("btn-theme").textContent = "Light mode";
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      $("btn-theme").textContent = "Dark mode";
+    }
+    localStorage.setItem("boilerscan_theme", theme);
+  }
+
+  applyTheme(localStorage.getItem("boilerscan_theme") || "light");
+  $("btn-theme").addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    applyTheme(isDark ? "light" : "dark");
+  });
 
   function shortAddr(addr) {
     if (!addr) return "—";
     const lower = addr.toLowerCase();
     if (state.labels[lower]) return state.labels[lower];
-    return addr.slice(0, 6) + "..." + addr.slice(-4);
+    return addr.slice(0, 6) + "…" + addr.slice(-4);
   }
 
   function shortHash(hash) {
     if (!hash) return "—";
-    return hash.slice(0, 10) + "..." + hash.slice(-6);
+    return hash.slice(0, 10) + "…" + hash.slice(-6);
   }
 
   function fmtBoil(rawWei, maxFrac = 2) {
     const num = Number(ethers.formatUnits(rawWei, state.decimals));
     if (!Number.isFinite(num)) return ethers.formatUnits(rawWei, state.decimals);
     return num.toLocaleString(undefined, { maximumFractionDigits: maxFrac });
+  }
+
+  function fmtAge(timestampSec) {
+    if (!timestampSec) return "—";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(timestampSec));
+    if (diff < 60) return `${diff}s ago`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
   }
 
   function escapeHtml(str) {
@@ -78,14 +121,27 @@
     return results;
   }
 
+  async function fetchBlockTimestamps(blockNumbers) {
+    const unique = Array.from(new Set(blockNumbers)).filter((b) => !state.blockTimestamps.has(b));
+    await Promise.all(
+      unique.slice(0, 25).map(async (bn) => {
+        try {
+          const blk = await provider.getBlock(bn);
+          if (blk) state.blockTimestamps.set(bn, blk.timestamp);
+        } catch (_) {}
+      })
+    );
+  }
+
   async function refreshAll() {
-    $("tx-status").textContent = "Syncing with Sepolia...";
+    $("tx-status").textContent = "Syncing...";
     $("contract-addr").textContent = CONTRACT_ADDRESS;
     $("link-etherscan-token").href = `${cfg.ETHERSCAN_BASE}/token/${CONTRACT_ADDRESS}`;
 
     try {
-      const [blockNumber, symbol, decimals, totalSupply, deadBal] = await Promise.all([
+      const [blockNumber, feeData, symbol, decimals, totalSupply, deadBal] = await Promise.all([
         provider.getBlockNumber(),
+        provider.getFeeData().catch(() => null),
         contract.symbol().catch(() => "BOIL"),
         contract.decimals().catch(() => 18n),
         contract.totalSupply(),
@@ -94,19 +150,41 @@
 
       state.symbol = symbol;
       state.decimals = Number(decimals);
+      state.totalSupply = totalSupply;
 
-      $("block-pill").textContent = `Block #${blockNumber.toLocaleString()}`;
+      $("util-block").textContent = `#${blockNumber.toLocaleString()}`;
+      if (feeData && feeData.gasPrice) {
+        const gwei = Number(ethers.formatUnits(feeData.gasPrice, "gwei"));
+        $("util-gas").textContent = `${gwei < 0.01 ? "<0.01" : gwei.toFixed(2)} Gwei`;
+      }
+
       $("stat-supply").textContent = `${fmtBoil(totalSupply, 2)} ${state.symbol}`;
       $("stat-burned").textContent = `${fmtBoil(deadBal, 2)} ${state.symbol}`;
 
-      // Optional fields (work on both v1 test contract and upgraded v2 contract)
+      // Owner & Treasury reserve
+      let treasuryBal = 0n;
       try {
         const ownerAddr = await contract.owner();
         state.owner = ownerAddr.toLowerCase();
         if (!state.labels[state.owner]) {
-          state.labels[state.owner] = "🏛 Central Bank (Owner)";
+          state.labels[state.owner] = "Central Bank";
         }
+        treasuryBal = await contract.balanceOf(ownerAddr);
       } catch (_) {}
+
+      $("stat-treasury").textContent = `${fmtBoil(treasuryBal, 2)} ${state.symbol}`;
+      const circulating = totalSupply > (treasuryBal + deadBal)
+        ? totalSupply - treasuryBal - deadBal
+        : 0n;
+      $("stat-circulating").textContent = `Players hold: ${fmtBoil(circulating, 2)} ${state.symbol}`;
+
+      // Update proportional supply bar
+      if (totalSupply > 0n) {
+        const pct = (part) => Number((part * 10000n) / totalSupply) / 100;
+        $("bar-players").style.width = `${pct(circulating)}%`;
+        $("bar-treasury").style.width = `${pct(treasuryBal)}%`;
+        $("bar-burned").style.width = `${pct(deadBal)}%`;
+      }
 
       try {
         const logo = await contract.tokenLogoURI();
@@ -123,7 +201,6 @@
         $("stat-tax").textContent = "0%";
       }
 
-      // Scan Transfer + optional joke events from deploy block (capped to last 80k blocks)
       const fromBlock = Math.max(cfg.DEPLOY_BLOCK || 0, blockNumber - 80000);
       const [transfers, bribes, mints] = await Promise.all([
         queryLogsChunked(contract.filters.Transfer(), fromBlock, blockNumber),
@@ -166,47 +243,50 @@
         })
         .reverse();
 
-      renderTransfers(state.recentTransfers);
+      await fetchBlockTimestamps(state.recentTransfers.slice(0, 40).map((t) => t.blockNumber));
+      renderTransfers();
       await renderHolders(transfers);
 
-      $("tx-status").textContent = `${state.recentTransfers.length} event(s) since block #${fromBlock.toLocaleString()}`;
-      $("last-updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      $("tx-status").textContent = `${state.recentTransfers.length} records`;
+      $("last-updated").textContent = `Synced ${new Date().toLocaleTimeString()}`;
     } catch (err) {
-      console.error("Failed to load BoilerScan data:", err);
-      $("tx-status").textContent = `RPC error: ${err.message || err}`;
+      console.error("BoilerScan sync error:", err);
+      $("tx-status").textContent = `RPC error`;
     }
   }
 
-  function renderTransfers(list) {
+  function renderTransfers() {
     const tbody = $("tx-tbody");
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="empty">No BoilerCoin transfers found yet.</td></tr>`;
+    const filtered = state.activeFilter === "ALL"
+      ? state.recentTransfers
+      : state.recentTransfers.filter((t) => t.kind === state.activeFilter);
+
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-row">No matching ledger entries.</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = list.slice(0, 40).map((t) => {
-      const badgeClass =
-        t.kind === "MINT" ? "badge-mint" :
-        t.kind === "BURN" ? "badge-burn" :
-        t.kind === "BRIBE" ? "badge-bribe" : "badge-transfer";
-      const whaleTag = t.isWhale ? ` <span class="badge badge-whale">🚨 WHALE</span>` : "";
-      const reasonTag = t.reason ? `<div class="muted">${escapeHtml(t.reason)}</div>` : "";
+    tbody.innerHTML = filtered.slice(0, 40).map((t) => {
+      const tagClass = `tag-${t.kind.toLowerCase()}`;
+      const whaleTag = t.isWhale ? `<span class="tag tag-whale">WHALE</span>` : "";
+      const reasonHtml = t.reason ? `<div class="reason-note">${escapeHtml(t.reason)}</div>` : "";
+      const age = fmtAge(state.blockTimestamps.get(t.blockNumber));
 
       return `
         <tr>
-          <td><span class="badge ${badgeClass}">${t.kind}</span>${whaleTag}</td>
+          <td><span class="tag ${tagClass}">${t.kind}</span>${whaleTag}</td>
           <td class="mono">
-            <button class="addr-link" data-tx="${t.txHash}">${shortHash(t.txHash)}</button>
-            <a href="${cfg.ETHERSCAN_BASE}/tx/${t.txHash}" target="_blank" rel="noopener" title="Open on Etherscan">↗</a>
+            <button class="addr-btn" data-tx="${t.txHash}">${shortHash(t.txHash)}</button>
+            <a class="ext-link" href="${cfg.ETHERSCAN_BASE}/tx/${t.txHash}" target="_blank" rel="noopener" title="View on Sepolia Etherscan">&nearr;</a>
           </td>
+          <td class="mono muted" title="Block #${t.blockNumber}">${age}</td>
           <td>
-            <button class="addr-link" data-addr="${t.from}">${escapeHtml(shortAddr(t.from))}</button>
-            <span class="muted">→</span>
-            <button class="addr-link" data-addr="${t.to}">${escapeHtml(shortAddr(t.to))}</button>
-            ${reasonTag}
+            <button class="addr-btn" data-addr="${t.from}">${escapeHtml(shortAddr(t.from))}</button>
+            <span class="muted">&rarr;</span>
+            <button class="addr-btn" data-addr="${t.to}">${escapeHtml(shortAddr(t.to))}</button>
+            ${reasonHtml}
           </td>
-          <td class="right mono">${fmtBoil(t.value, 4)} ${escapeHtml(state.symbol)}</td>
-          <td class="right mono muted">#${t.blockNumber}</td>
+          <td class="num mono">${fmtBoil(t.value, 4)} ${escapeHtml(state.symbol)}</td>
         </tr>
       `;
     }).join("");
@@ -240,32 +320,36 @@
 
     const tbody = $("holders-tbody");
     if (!active.length) {
-      tbody.innerHTML = `<tr><td colspan="3" class="empty">No active holders yet.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-row">No active accounts.</td></tr>`;
       return;
     }
 
-    // Crown the #1 non-owner player (or #1 overall) as [CEO]
     let ceoAssigned = false;
     tbody.innerHTML = active.slice(0, 20).map((h, idx) => {
-      let rankHtml = `#${idx + 1}`;
+      let rankCell = `${idx + 1}`;
       if (!ceoAssigned && h.addr !== state.owner) {
-        rankHtml = `<span class="badge badge-ceo">CEO</span>`;
+        rankCell = `<span class="tag tag-ceo">CEO</span>`;
         ceoAssigned = true;
       }
+      const sharePct = state.totalSupply > 0n
+        ? (Number((h.bal * 10000n) / state.totalSupply) / 100).toFixed(2) + "%"
+        : "—";
+
       return `
         <tr>
-          <td class="mono">${rankHtml}</td>
+          <td class="mono">${rankCell}</td>
           <td>
-            <button class="addr-link" data-addr="${h.addr}">${escapeHtml(shortAddr(h.addr))}</button>
-            <a href="${cfg.ETHERSCAN_BASE}/address/${h.addr}" target="_blank" rel="noopener">↗</a>
+            <button class="addr-btn" data-addr="${h.addr}">${escapeHtml(shortAddr(h.addr))}</button>
+            <a class="ext-link" href="${cfg.ETHERSCAN_BASE}/address/${h.addr}" target="_blank" rel="noopener">&nearr;</a>
           </td>
-          <td class="right mono text-success">${fmtBoil(h.bal, 2)} ${escapeHtml(state.symbol)}</td>
+          <td class="num mono">${fmtBoil(h.bal, 2)}</td>
+          <td class="num mono muted">${sharePct}</td>
         </tr>
       `;
     }).join("");
   }
 
-  async function inspectQuery(rawQuery) {
+  async function inspectQuery(rawQuery, updateHash = true) {
     const q = rawQuery.trim();
     if (!q) return;
 
@@ -273,102 +357,97 @@
     const title = $("inspector-title");
     const body = $("inspector-body");
     panel.classList.remove("hidden");
-    body.innerHTML = `<div class="muted">Querying Ethereum Sepolia...</div>`;
+    body.innerHTML = `<div class="muted mono">Querying Sepolia RPC...</div>`;
 
     if (ethers.isAddress(q)) {
-      title.textContent = `Wallet Inspector`;
+      state.currentInspection = `address/${q}`;
+      if (updateHash) history.replaceState(null, "", `#address/${q}`);
+      title.textContent = "Account Record";
+
       try {
         const [boilBal, ethBal, nonce] = await Promise.all([
           contract.balanceOf(q),
           provider.getBalance(q),
           provider.getTransactionCount(q)
         ]);
-        const label = state.labels[q.toLowerCase()] || "Player Wallet";
+        const label = state.labels[q.toLowerCase()] || "Unlabeled Player Account";
         const related = state.recentTransfers
           .filter((t) => t.from.toLowerCase() === q.toLowerCase() || t.to.toLowerCase() === q.toLowerCase())
-          .slice(0, 8);
+          .slice(0, 10);
 
         const relatedHtml = related.length
-          ? `<div style="margin-top:14px"><strong>Recent ${escapeHtml(state.symbol)} Activity:</strong><ul style="margin:6px 0 0;padding-left:18px">` +
-            related.map((t) =>
-              `<li class="mono" style="margin-bottom:4px">
-                <span class="badge badge-${t.kind.toLowerCase()}">${t.kind}</span>
-                ${fmtBoil(t.value, 4)} ${escapeHtml(state.symbol)}
-                (${escapeHtml(shortAddr(t.from))} → ${escapeHtml(shortAddr(t.to))})
-                <a href="${cfg.ETHERSCAN_BASE}/tx/${t.txHash}" target="_blank" rel="noopener">Etherscan ↗</a>
-              </li>`
-            ).join("") + `</ul></div>`
-          : `<div class="muted" style="margin-top:10px">No recent ${escapeHtml(state.symbol)} transfers in the scanned window.</div>`;
+          ? `<div class="inspector-subhead">Recent ${escapeHtml(state.symbol)} Entries</div>
+             <div class="table-scroll"><table class="ledger-table"><tbody>` +
+            related.map((t) => `
+              <tr>
+                <td><span class="tag tag-${t.kind.toLowerCase()}">${t.kind}</span></td>
+                <td class="mono"><button class="addr-btn" data-tx="${t.txHash}">${shortHash(t.txHash)}</button></td>
+                <td>${escapeHtml(shortAddr(t.from))} &rarr; ${escapeHtml(shortAddr(t.to))}</td>
+                <td class="num mono">${fmtBoil(t.value, 4)} ${escapeHtml(state.symbol)}</td>
+              </tr>`).join("") + `</tbody></table></div>`
+          : `<div class="muted" style="margin-top:12px">No recent ${escapeHtml(state.symbol)} activity in scanned blocks.</div>`;
 
         body.innerHTML = `
-          <div class="kv-grid">
-            <div class="kv-key">Address</div>
-            <div class="mono">${escapeHtml(q)} <a href="${cfg.ETHERSCAN_BASE}/address/${q}" target="_blank" rel="noopener">Etherscan ↗</a></div>
-            <div class="kv-key">Label</div>
-            <div>${escapeHtml(label)}</div>
-            <div class="kv-key">${escapeHtml(state.symbol)} Balance</div>
-            <div class="mono text-success"><strong>${fmtBoil(boilBal, 4)} ${escapeHtml(state.symbol)}</strong></div>
-            <div class="kv-key">Sepolia ETH (Gas)</div>
-            <div class="mono">${Number(ethers.formatEther(ethBal)).toFixed(6)} Sepolia ETH</div>
-            <div class="kv-key">Transactions Sent</div>
-            <div class="mono">${nonce}</div>
-          </div>
+          <table class="kv-table">
+            <tr><td class="kv-k">Address</td><td class="kv-v mono">${escapeHtml(q)} <a class="ext-link" href="${cfg.ETHERSCAN_BASE}/address/${q}" target="_blank" rel="noopener">Etherscan &nearr;</a></td></tr>
+            <tr><td class="kv-k">Classification</td><td class="kv-v">${escapeHtml(label)}</td></tr>
+            <tr><td class="kv-k">${escapeHtml(state.symbol)} Balance</td><td class="kv-v mono"><strong>${fmtBoil(boilBal, 4)} ${escapeHtml(state.symbol)}</strong></td></tr>
+            <tr><td class="kv-k">Gas Balance</td><td class="kv-v mono">${Number(ethers.formatEther(ethBal)).toFixed(6)} Sepolia ETH</td></tr>
+            <tr><td class="kv-k">Outgoing Nonce</td><td class="kv-v mono">${nonce}</td></tr>
+          </table>
           ${relatedHtml}
         `;
       } catch (err) {
-        body.innerHTML = `<div class="text-danger">Failed to load wallet: ${escapeHtml(err.message)}</div>`;
+        body.innerHTML = `<div class="val-burn mono">Error: ${escapeHtml(err.message)}</div>`;
       }
       return;
     }
 
     if (/^0x[0-9a-fA-F]{64}$/.test(q)) {
-      title.textContent = `Transaction Inspector`;
+      state.currentInspection = `tx/${q}`;
+      if (updateHash) history.replaceState(null, "", `#tx/${q}`);
+      title.textContent = "Transaction Receipt";
+
       try {
         const [tx, receipt] = await Promise.all([
           provider.getTransaction(q),
           provider.getTransactionReceipt(q)
         ]);
         if (!tx) {
-          body.innerHTML = `<div class="text-danger">Transaction not found on Ethereum Sepolia.</div>`;
+          body.innerHTML = `<div class="val-burn">Transaction not found on Ethereum Sepolia.</div>`;
           return;
         }
-        const statusHtml = !receipt
-          ? `<span class="badge badge-whale">PENDING</span>`
+        const statusTag = !receipt
+          ? `<span class="tag tag-whale">PENDING</span>`
           : receipt.status === 1
-            ? `<span class="badge badge-mint">CONFIRMED</span>`
-            : `<span class="badge badge-burn">REVERTED</span>`;
+            ? `<span class="tag tag-mint">CONFIRMED</span>`
+            : `<span class="tag tag-burn">REVERTED</span>`;
 
         body.innerHTML = `
-          <div class="kv-grid">
-            <div class="kv-key">Tx Hash</div>
-            <div class="mono">${escapeHtml(q)} <a href="${cfg.ETHERSCAN_BASE}/tx/${q}" target="_blank" rel="noopener">Etherscan ↗</a></div>
-            <div class="kv-key">Status</div>
-            <div>${statusHtml}</div>
-            <div class="kv-key">Block</div>
-            <div class="mono">${receipt ? "#" + receipt.blockNumber : "Pending"}</div>
-            <div class="kv-key">From</div>
-            <div class="mono">${escapeHtml(tx.from)}</div>
-            <div class="kv-key">To</div>
-            <div class="mono">${escapeHtml(tx.to || "(Contract Creation)")}</div>
-            <div class="kv-key">ETH Value</div>
-            <div class="mono">${ethers.formatEther(tx.value)} Sepolia ETH</div>
-            <div class="kv-key">Gas Used</div>
-            <div class="mono">${receipt ? receipt.gasUsed.toLocaleString() : "—"}</div>
-          </div>
+          <table class="kv-table">
+            <tr><td class="kv-k">Tx Hash</td><td class="kv-v mono">${escapeHtml(q)} <a class="ext-link" href="${cfg.ETHERSCAN_BASE}/tx/${q}" target="_blank" rel="noopener">Etherscan &nearr;</a></td></tr>
+            <tr><td class="kv-k">Status</td><td class="kv-v">${statusTag}</td></tr>
+            <tr><td class="kv-k">Block</td><td class="kv-v mono">${receipt ? "#" + receipt.blockNumber : "Pending"}</td></tr>
+            <tr><td class="kv-k">From</td><td class="kv-v mono"><button class="addr-btn" data-addr="${tx.from}">${escapeHtml(tx.from)}</button></td></tr>
+            <tr><td class="kv-k">To</td><td class="kv-v mono">${tx.to ? `<button class="addr-btn" data-addr="${tx.to}">${escapeHtml(tx.to)}</button>` : "(Contract Creation)"}</td></tr>
+            <tr><td class="kv-k">ETH Value</td><td class="kv-v mono">${ethers.formatEther(tx.value)} Sepolia ETH</td></tr>
+            <tr><td class="kv-k">Gas Used</td><td class="kv-v mono">${receipt ? receipt.gasUsed.toLocaleString() : "—"}</td></tr>
+          </table>
         `;
       } catch (err) {
-        body.innerHTML = `<div class="text-danger">Failed to load transaction: ${escapeHtml(err.message)}</div>`;
+        body.innerHTML = `<div class="val-burn mono">Error: ${escapeHtml(err.message)}</div>`;
       }
       return;
     }
 
-    title.textContent = "Invalid Search";
-    body.innerHTML = `<div class="text-danger">Enter a valid 0x wallet address (42 chars) or 0x transaction hash (66 chars).</div>`;
+    state.currentInspection = null;
+    title.textContent = "Invalid Query";
+    body.innerHTML = `<div class="val-burn">Enter a valid 42-character wallet address or 66-character transaction hash starting with 0x.</div>`;
   }
 
   async function addToMetaMask() {
     if (!window.ethereum) {
-      alert("MetaMask (or a Web3 wallet extension) was not detected in this browser.");
+      alert("No Web3 wallet (such as MetaMask) detected in this browser.");
       return;
     }
     try {
@@ -396,7 +475,7 @@
     }
   }
 
-  // Wire UI listeners
+  // Event listeners
   $("search-form").addEventListener("submit", (e) => {
     e.preventDefault();
     inspectQuery($("search-input").value);
@@ -404,6 +483,16 @@
 
   $("btn-close-inspector").addEventListener("click", () => {
     $("inspector").classList.add("hidden");
+    state.currentInspection = null;
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  });
+
+  $("btn-share-inspector").addEventListener("click", async () => {
+    if (!state.currentInspection) return;
+    const url = `${window.location.origin}${window.location.pathname}${window.location.search}#${state.currentInspection}`;
+    await navigator.clipboard.writeText(url);
+    $("btn-share-inspector").textContent = "Copied";
+    setTimeout(() => ($("btn-share-inspector").textContent = "Copy permalink"), 1500);
   });
 
   $("btn-refresh").addEventListener("click", () => refreshAll());
@@ -411,12 +500,21 @@
 
   $("btn-copy-contract").addEventListener("click", async () => {
     await navigator.clipboard.writeText(CONTRACT_ADDRESS);
-    $("btn-copy-contract").textContent = "Copied!";
+    $("btn-copy-contract").textContent = "Copied";
     setTimeout(() => ($("btn-copy-contract").textContent = "Copy"), 1500);
   });
 
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      state.activeFilter = tab.getAttribute("data-filter");
+      renderTransfers();
+    });
+  });
+
   document.body.addEventListener("click", (e) => {
-    const btn = e.target.closest(".addr-link");
+    const btn = e.target.closest(".addr-btn");
     if (!btn) return;
     const addr = btn.getAttribute("data-addr");
     const tx = btn.getAttribute("data-tx");
@@ -431,6 +529,17 @@
     }
   });
 
-  refreshAll();
+  function checkInitialHash() {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash.startsWith("tx/") || hash.startsWith("address/")) {
+      const val = hash.split("/")[1];
+      if (val) {
+        $("search-input").value = val;
+        inspectQuery(val, false);
+      }
+    }
+  }
+
+  refreshAll().then(checkInitialHash);
   setInterval(refreshAll, 20000);
 })();

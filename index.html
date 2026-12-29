@@ -3,146 +3,193 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BoilerScan — BoilerCoin (BOIL) Explorer</title>
+  <title>BoilerScan — Cityboiler Municipal Ledger (BOIL)</title>
+  <meta name="description" content="Public Ethereum Sepolia ledger and block explorer for BoilerCoin (BOIL) on the cityboiler Minecraft server." />
   <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=128" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand">
-        <img id="token-logo" class="brand-logo" src="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=256" alt="BoilerCoin Logo" />
-        <div>
-          <div class="brand-title">BoilerScan <span class="badge badge-testnet">SEPOLIA</span></div>
-          <div class="brand-sub">Official cityboiler Minecraft Blockchain Explorer</div>
-        </div>
+  <!-- Compact network utility bar -->
+  <div class="util-bar">
+    <div class="wrap util-inner">
+      <div class="util-left">
+        <span class="util-item">Network: <strong class="mono">Sepolia (11155111)</strong></span>
+        <span class="util-sep">/</span>
+        <span class="util-item">Block: <strong id="util-block" class="mono">—</strong></span>
+        <span class="util-sep">/</span>
+        <span class="util-item">Gas: <strong id="util-gas" class="mono">—</strong></span>
       </div>
+      <div class="util-right">
+        <span id="last-updated" class="util-item mono">Syncing...</span>
+        <button id="btn-theme" class="util-btn" type="button" title="Toggle light/dark ledger">Dark mode</button>
+      </div>
+    </div>
+  </div>
 
-      <div class="topbar-actions">
-        <span id="block-pill" class="pill">Block #—</span>
-        <button id="btn-metamask" class="btn btn-primary" title="Add BOIL to MetaMask">
-          + Add BOIL to MetaMask
-        </button>
-        <button id="btn-refresh" class="btn btn-ghost" title="Refresh from Sepolia">
-          ↻ Refresh
-        </button>
+  <!-- Masthead & search -->
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a href="#" id="brand-home" class="brand">
+        <img id="token-logo" class="brand-seal" src="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=256" alt="Cityboiler Seal" />
+        <div class="brand-text">
+          <div class="brand-name">BoilerScan</div>
+          <div class="brand-meta">Cityboiler Municipal Token Ledger</div>
+        </div>
+      </a>
+
+      <form id="search-form" class="search-form" role="search">
+        <input
+          id="search-input"
+          type="text"
+          placeholder="Search address (0x...) or transaction hash (0x...)"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Search by address or transaction hash"
+        />
+        <button type="submit" class="btn-search">Lookup</button>
+      </form>
+
+      <div class="masthead-actions">
+        <button id="btn-metamask" class="btn-outline" type="button">Add BOIL to MetaMask</button>
+        <button id="btn-refresh" class="btn-outline" type="button" title="Reload chain state">Refresh</button>
       </div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- Search Banner -->
-    <section class="hero">
-      <h1>The <span class="accent">BoilerCoin (BOIL)</span> Ledger</h1>
-      <p class="hero-sub">
-        100% real Ethereum Sepolia transactions. 0% real money. Inspect any player wallet or transaction hash below.
-      </p>
-      <form id="search-form" class="search-bar">
-        <input
-          id="search-input"
-          type="text"
-          placeholder="Search by Wallet Address (0x...40 hex) or Transaction Hash (0x...64 hex)"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button type="submit" class="btn btn-primary">Search</button>
-      </form>
-      <div class="contract-strip">
-        <span>Contract:</span>
-        <code id="contract-addr">—</code>
-        <button id="btn-copy-contract" class="btn-inline" title="Copy contract address">Copy</button>
-        <a id="link-etherscan-token" href="#" target="_blank" rel="noopener">View on Etherscan ↗</a>
+  <main class="wrap main-content">
+    <!-- Contract Strip -->
+    <div class="contract-bar">
+      <div class="contract-left">
+        <span class="label-cap">ERC-20 Contract</span>
+        <code id="contract-addr" class="mono contract-code">—</code>
+        <button id="btn-copy-contract" class="link-btn" type="button">Copy</button>
       </div>
-    </section>
+      <div class="contract-right">
+        <a id="link-etherscan-token" href="#" target="_blank" rel="noopener">Sepolia Etherscan &nearr;</a>
+      </div>
+    </div>
 
-    <!-- Search Inspector Panel (hidden until user searches or clicks an address/tx) -->
-    <section id="inspector" class="card inspector hidden">
-      <div class="card-header">
-        <h2 id="inspector-title">Inspector</h2>
-        <button id="btn-close-inspector" class="btn btn-ghost btn-sm">✕ Close</button>
+    <!-- Address / Transaction Inspector (shown when inspecting or via #tx/... / #address/...) -->
+    <section id="inspector" class="sheet inspector hidden" aria-live="polite">
+      <div class="sheet-head">
+        <h2 id="inspector-title">Record</h2>
+        <div class="sheet-head-actions">
+          <button id="btn-share-inspector" class="link-btn" type="button">Copy permalink</button>
+          <button id="btn-close-inspector" class="link-btn" type="button">Close</button>
+        </div>
       </div>
       <div id="inspector-body" class="inspector-body"></div>
     </section>
 
-    <!-- Live Metrics -->
-    <section class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-label">Total Supply</div>
-        <div id="stat-supply" class="stat-value">—</div>
-        <div class="stat-meta">Minted on Sepolia</div>
+    <!-- Single unified ledger summary strip (instead of floating dashboard cards) -->
+    <section class="sheet summary-sheet" aria-label="Token Overview">
+      <div class="summary-row">
+        <div class="metric">
+          <div class="label-cap">Total Supply</div>
+          <div id="stat-supply" class="metric-val mono">—</div>
+          <div id="stat-circulating" class="metric-sub mono">Circulating: —</div>
+        </div>
+        <div class="metric">
+          <div class="label-cap">Treasury Reserve</div>
+          <div id="stat-treasury" class="metric-val mono">—</div>
+          <div class="metric-sub">Central bank holdings</div>
+        </div>
+        <div class="metric">
+          <div class="label-cap">Incinerated (0x...dEaD)</div>
+          <div id="stat-burned" class="metric-val mono val-burn">—</div>
+          <div class="metric-sub">Permanently removed</div>
+        </div>
+        <div class="metric">
+          <div class="label-cap">Transfer Tax / Holders</div>
+          <div class="metric-val mono"><span id="stat-tax">—</span> <span class="metric-slash">/</span> <span id="stat-holders">—</span></div>
+          <div class="metric-sub">On-chain rate &amp; active wallets</div>
+        </div>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Burned to 0x...dEaD</div>
-        <div id="stat-burned" class="stat-value text-danger">—</div>
-        <div class="stat-meta">Permanently incinerated</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Central Bank Tax</div>
-        <div id="stat-tax" class="stat-value text-accent">—</div>
-        <div class="stat-meta">Treasury fee on transfers</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Tracked Holders</div>
-        <div id="stat-holders" class="stat-value text-success">—</div>
-        <div class="stat-meta">Non-zero BOIL wallets</div>
+
+      <!-- Proportional supply distribution bar -->
+      <div class="supply-bar-wrap" title="Supply distribution: Players vs Treasury vs Burned">
+        <div class="supply-bar">
+          <div id="bar-players" class="seg seg-players" style="width: 0%"></div>
+          <div id="bar-treasury" class="seg seg-treasury" style="width: 100%"></div>
+          <div id="bar-burned" class="seg seg-burned" style="width: 0%"></div>
+        </div>
+        <div class="supply-legend">
+          <span><i class="swatch swatch-players"></i>In Circulation (Players)</span>
+          <span><i class="swatch swatch-treasury"></i>Central Bank Treasury</span>
+          <span><i class="swatch swatch-burned"></i>Burned (0x...dEaD)</span>
+        </div>
       </div>
     </section>
 
-    <!-- Main 2-Column Content -->
-    <section class="content-grid">
-      <!-- Recent Activity -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Recent On-Chain Activity</h2>
-          <span id="tx-status" class="muted">Loading from Sepolia...</span>
+    <!-- Primary 2-column ledger -->
+    <div class="ledger-grid">
+      <!-- Transactions Ledger -->
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title-group">
+            <h1>Ledger Activity</h1>
+            <span id="tx-status" class="mono muted">Scanning Sepolia...</span>
+          </div>
+          <div class="filter-tabs" role="tablist" aria-label="Filter transactions">
+            <button class="tab active" data-filter="ALL" type="button">All</button>
+            <button class="tab" data-filter="MINT" type="button">Mints</button>
+            <button class="tab" data-filter="TRANSFER" type="button">Transfers</button>
+            <button class="tab" data-filter="BRIBE" type="button">Bribes</button>
+            <button class="tab" data-filter="BURN" type="button">Burns</button>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table>
+
+        <div class="table-scroll">
+          <table class="ledger-table">
             <thead>
               <tr>
-                <th>Type</th>
+                <th>Event</th>
                 <th>Tx Hash</th>
-                <th>From → To</th>
-                <th class="right">Amount</th>
-                <th class="right">Block</th>
+                <th>Age</th>
+                <th>From &rarr; To</th>
+                <th class="num">Amount</th>
               </tr>
             </thead>
             <tbody id="tx-tbody">
-              <tr><td colspan="5" class="empty">Scanning Sepolia logs...</td></tr>
+              <tr><td colspan="5" class="empty-row">Reading Ethereum Sepolia logs...</td></tr>
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <!-- Richlist -->
-      <div class="card">
-        <div class="card-header">
-          <h2>🏆 BOIL Richlist</h2>
-          <span class="muted">Live balances</span>
+      <!-- Richlist Ledger -->
+      <section class="sheet">
+        <div class="sheet-head">
+          <h2>Holders</h2>
+          <span class="mono muted">Ranked by balance</span>
         </div>
-        <div class="table-wrap">
-          <table>
+        <div class="table-scroll">
+          <table class="ledger-table">
             <thead>
               <tr>
-                <th>Rank</th>
-                <th>Wallet</th>
-                <th class="right">Balance</th>
+                <th>#</th>
+                <th>Account</th>
+                <th class="num">Balance</th>
+                <th class="num">Share</th>
               </tr>
             </thead>
             <tbody id="holders-tbody">
-              <tr><td colspan="3" class="empty">Calculating balances...</td></tr>
+              <tr><td colspan="4" class="empty-row">Computing balances...</td></tr>
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 
   <footer class="footer">
-    <div class="container footer-inner">
-      <span>BoilerScan • Powered by Ethereum Sepolia RPC &amp; GitHub Pages ($0/mo)</span>
-      <span id="last-updated" class="muted">Not synced yet</span>
+    <div class="wrap footer-inner">
+      <span>Cityboiler Municipal Treasury &middot; Backed by nothing &middot; Audited continuously on Sepolia</span>
+      <a href="https://github.com/bniy/boilerscan" target="_blank" rel="noopener">Source on GitHub</a>
     </div>
   </footer>
 

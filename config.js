@@ -23,7 +23,7 @@ window.BOILERSCAN_CONFIG = {
 
   // Optional friendly labels for known addresses (all lowercase keys)
   KNOWN_LABELS: {
-    "0x000000000000000000000000000000000000dead": "🔥 Burn Pit (0x...dEaD)",
-    "0x0000000000000000000000000000000000000000": "⛏ Mint (Genesis)"
+    "0x000000000000000000000000000000000000dead": "0x...dEaD (Burn Pit)",
+    "0x0000000000000000000000000000000000000000": "Genesis Mint"
   }
 };
