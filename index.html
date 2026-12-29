@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
@@ -124,14 +124,16 @@
           <div id="auth-wallet-bar" class="auth-wallet-bar mono"></div>
 
           <div class="auth-grid">
-            <!-- Appoint / Revoke Central Banker -->
+            <!-- Appoint / Revoke Minter & Burner Roles -->
             <div class="auth-box">
-              <div class="label-cap">Rotating Central Banker</div>
+              <div class="label-cap">Minter &amp; Burner Permissions</div>
               <input id="cb-addr" type="text" class="input-mono" placeholder="Player wallet (0x...)" spellcheck="false" />
               <div class="auth-btn-row">
-                <button id="btn-cb-appoint" class="btn-solid" type="button">Appoint</button>
-                <button id="btn-cb-revoke" class="btn-danger" type="button">Revoke</button>
-                <button id="btn-cb-check" class="btn-outline" type="button">Check Status</button>
+                <button id="btn-grant-minter" class="btn-solid" type="button">+ Minter</button>
+                <button id="btn-revoke-minter" class="btn-danger" type="button">- Minter</button>
+                <button id="btn-grant-burner" class="btn-solid" type="button">+ Burner</button>
+                <button id="btn-revoke-burner" class="btn-danger" type="button">- Burner</button>
+                <button id="btn-cb-check" class="btn-outline" type="button">Check</button>
               </div>
             </div>
 
@@ -277,7 +279,7 @@
     </div>
   </main>
 
-  <script src="config.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="config.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

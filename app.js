@@ -18,10 +18,13 @@
     "function tokenLogoURI() view returns (string)",
     "function transferTaxBps() view returns (uint256)",
     "function dailyMintLimit() view returns (uint256)",
-    "function isCentralBanker(address) view returns (bool)",
+    "function isMinter(address) view returns (bool)",
+    "function isBurner(address) view returns (bool)",
     "function remainingDailyMint(address) view returns (uint256)",
-    "function grantCentralBanker(address account)",
-    "function revokeCentralBanker(address account)",
+    "function grantMinter(address account)",
+    "function revokeMinter(address account)",
+    "function grantBurner(address account)",
+    "function revokeBurner(address account)",
     "function setDailyMintLimit(uint256 newDailyMintLimit)",
     "function setTransferTaxBps(uint256 newTaxBps)",
     "function mint(address to, uint256 amount, string reason)",
@@ -549,14 +552,21 @@
     if (!activeSigner) return;
     try {
       const addr = await activeSigner.getAddress();
-      const [ethBal, isOwner, isBanker] = await Promise.all([
+      const [ethBal, isOwner, isMinter, isBurner] = await Promise.all([
         provider.getBalance(addr),
         contract.owner().then((o) => o.toLowerCase() === addr.toLowerCase()).catch(() => false),
-        contract.isCentralBanker(addr).catch(() => false)
+        contract.isMinter(addr).catch(() => false),
+        contract.isBurner(addr).catch(() => false)
       ]);
-      const role = isOwner ? "SUPREME AUTHORITY (owner)" : (isBanker ? "CENTRAL BANKER" : "NO AUTHORITY ROLE");
-      $("auth-wallet-bar").textContent = `Signer: ${addr}  |  Role: ${role}  |  Gas: ${Number(ethers.formatEther(ethBal)).toFixed(5)} Sepolia ETH`;
-      $("auth-status").textContent = isOwner ? "Unlocked — Supreme Authority" : (isBanker ? "Unlocked — Central Banker" : "Unlocked (read-only)");
+      const roles = [];
+      if (isOwner) roles.push("SUPREME AUTHORITY");
+      else {
+        if (isMinter) roles.push("MINTER");
+        if (isBurner) roles.push("BURNER");
+      }
+      const roleStr = roles.length ? roles.join(" + ") : "NO ROLE";
+      $("auth-wallet-bar").textContent = `Signer: ${addr}  |  Role: ${roleStr}  |  Gas: ${Number(ethers.formatEther(ethBal)).toFixed(5)} Sepolia ETH`;
+      $("auth-status").textContent = roles.length ? `Unlocked — ${roleStr}` : "Unlocked (read-only)";
 
       try {
         const cap = await contract.dailyMintLimit();
@@ -655,28 +665,43 @@
     }
   });
 
-  $("btn-cb-appoint").addEventListener("click", () => {
+  $("btn-grant-minter").addEventListener("click", () => {
     const addr = $("cb-addr").value.trim();
     if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
-    runSignedTx(`Appoint Central Banker ${shortAddr(addr)}`, (c) => c.grantCentralBanker(addr));
+    runSignedTx(`Grant Minter to ${shortAddr(addr)}`, (c) => c.grantMinter(addr));
   });
 
-  $("btn-cb-revoke").addEventListener("click", () => {
+  $("btn-revoke-minter").addEventListener("click", () => {
     const addr = $("cb-addr").value.trim();
     if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
-    runSignedTx(`Revoke Central Banker ${shortAddr(addr)}`, (c) => c.revokeCentralBanker(addr));
+    runSignedTx(`Revoke Minter from ${shortAddr(addr)}`, (c) => c.revokeMinter(addr));
+  });
+
+  $("btn-grant-burner").addEventListener("click", () => {
+    const addr = $("cb-addr").value.trim();
+    if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
+    runSignedTx(`Grant Burner to ${shortAddr(addr)}`, (c) => c.grantBurner(addr));
+  });
+
+  $("btn-revoke-burner").addEventListener("click", () => {
+    const addr = $("cb-addr").value.trim();
+    if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
+    runSignedTx(`Revoke Burner from ${shortAddr(addr)}`, (c) => c.revokeBurner(addr));
   });
 
   $("btn-cb-check").addEventListener("click", async () => {
     const addr = $("cb-addr").value.trim();
     if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
     try {
-      const [isBanker, remaining] = await Promise.all([
-        contract.isCentralBanker(addr),
+      const [isMinter, isBurner, remaining] = await Promise.all([
+        contract.isMinter(addr),
+        contract.isBurner(addr),
         contract.remainingDailyMint(addr).catch(() => null)
       ]);
       const remStr = remaining === null ? "" : ` | Remaining daily mint: ${fmtBoil(remaining, 2)} ${state.symbol}`;
-      authLog(`${escapeHtml(addr)} &rarr; <strong>${isBanker ? "ACTIVE Central Banker" : "Not a Central Banker"}</strong>${remStr}`);
+      authLog(
+        `${escapeHtml(addr)} &rarr; Minter: <strong>${isMinter ? "YES" : "NO"}</strong> | Burner: <strong>${isBurner ? "YES" : "NO"}</strong>${remStr}`
+      );
     } catch (err) {
       authLog(`<span class="val-burn">Check failed (deploy upgraded BoilerCoin.sol first): ${escapeHtml(err.message)}</span>`);
     }
