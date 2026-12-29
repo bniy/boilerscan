@@ -6,7 +6,7 @@
   <title>BoilerCoin (BOIL) Token Tracker | BoilerScan</title>
   <meta name="description" content="BoilerCoin (BOIL) ERC-20 Token Tracker on Ethereum Sepolia." />
   <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=64" />
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=12" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
@@ -321,13 +321,27 @@
                 </div>
               </div>
             </details>
+
+            <!-- 6. Transfer (Send BOIL from connected wallet / Treasury) -->
+            <details class="fn-item">
+              <summary class="fn-head">6. transfer (Send BOIL) <span class="fn-role">any holder</span></summary>
+              <div class="fn-body">
+                <label class="fn-label" for="xfer-to">to (0x address or Minecraft username)</label>
+                <input id="xfer-to" type="text" class="field mono" placeholder="0x… or Steve" spellcheck="false" />
+                <label class="fn-label" for="xfer-amount">amount (BOIL)</label>
+                <input id="xfer-amount" type="number" min="0" step="any" class="field mono" placeholder="500" />
+                <div class="fn-actions">
+                  <button id="btn-do-transfer" class="btn-primary" type="button">Write</button>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
     </div>
   </main>
 
-  <script src="config.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="config.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

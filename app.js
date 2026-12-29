@@ -28,6 +28,7 @@
     "function setDailyMintLimit(uint256 newDailyMintLimit)",
     "function setTransferTaxBps(uint256 newTaxBps)",
     "function mint(address to, uint256 amount, string reason)",
+    "function transfer(address to, uint256 amount) returns (bool)",
     "function adminBurn(address target, uint256 bps)",
     "function mcUsername(address) view returns (string)",
     "function nextLoanId() view returns (uint256)",
@@ -998,20 +999,34 @@
     if (!Number.isInteger(pct) || pct < 0 || pct > 50) return authLog(`<span style="color:var(--danger)">Tax must be 0–50.</span>`);
     runSignedTx(`setTransferTaxBps(${pct * 100})`, (c) => c.setTransferTaxBps(BigInt(pct * 100)));
   });
+  function resolveAddrInput(raw) {
+    const val = (raw || "").trim();
+    if (ethers.isAddress(val)) return val;
+    const resolved = state.nameToAddr.get(val.toLowerCase());
+    return resolved || null;
+  }
+
   $("btn-do-mint").addEventListener("click", () => {
-    const to = $("mint-to").value.trim();
+    const to = resolveAddrInput($("mint-to").value);
     const amt = $("mint-amount").value.trim();
     const reason = $("mint-reason").value.trim() || "central_bank";
-    if (!ethers.isAddress(to)) return authLog(`<span style="color:var(--danger)">Invalid recipient address.</span>`);
+    if (!to) return authLog(`<span style="color:var(--danger)">Invalid recipient address or unknown username.</span>`);
     if (!amt || Number(amt) <= 0) return authLog(`<span style="color:var(--danger)">Invalid amount.</span>`);
     runSignedTx(`mint(${shortAddr(to)}, ${amt})`, (c) => c.mint(to, ethers.parseUnits(amt, state.decimals), reason));
   });
   $("btn-do-burn").addEventListener("click", () => {
-    const target = $("burn-target").value.trim();
+    const target = resolveAddrInput($("burn-target").value);
     const pct = Number($("burn-percent").value);
-    if (!ethers.isAddress(target)) return authLog(`<span style="color:var(--danger)">Invalid target address.</span>`);
+    if (!target) return authLog(`<span style="color:var(--danger)">Invalid target address or unknown username.</span>`);
     if (!Number.isInteger(pct) || pct < 1 || pct > 100) return authLog(`<span style="color:var(--danger)">Percent must be 1–100.</span>`);
     runSignedTx(`adminBurn(${shortAddr(target)}, ${pct}%)`, (c) => c.adminBurn(target, BigInt(pct * 100)));
+  });
+  $("btn-do-transfer").addEventListener("click", () => {
+    const to = resolveAddrInput($("xfer-to").value);
+    const amt = $("xfer-amount").value.trim();
+    if (!to) return authLog(`<span style="color:var(--danger)">Invalid recipient address or unknown username.</span>`);
+    if (!amt || Number(amt) <= 0) return authLog(`<span style="color:var(--danger)">Invalid amount.</span>`);
+    runSignedTx(`transfer(${shortAddr(to)}, ${amt} ${state.symbol})`, (c) => c.transfer(to, ethers.parseUnits(amt, state.decimals)));
   });
 
   function checkInitialHash() {
