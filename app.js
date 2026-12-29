@@ -17,6 +17,15 @@
     "function owner() view returns (address)",
     "function tokenLogoURI() view returns (string)",
     "function transferTaxBps() view returns (uint256)",
+    "function dailyMintLimit() view returns (uint256)",
+    "function isCentralBanker(address) view returns (bool)",
+    "function remainingDailyMint(address) view returns (uint256)",
+    "function grantCentralBanker(address account)",
+    "function revokeCentralBanker(address account)",
+    "function setDailyMintLimit(uint256 newDailyMintLimit)",
+    "function setTransferTaxBps(uint256 newTaxBps)",
+    "function mint(address to, uint256 amount, string reason)",
+    "function adminBurn(address target, uint256 bps)",
     "event Transfer(address indexed from, address indexed to, uint256 value)",
     "event ServerMint(address indexed to, uint256 amount, string reason)",
     "event VillagerBribed(address indexed briber, address indexed recipient, uint256 amount)",
@@ -527,6 +536,189 @@
       inspectQuery(tx);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  });
+
+  // ---- Supreme Authority Console (strictly client-side in browser memory) ----
+  let activeSigner = null;
+
+  function authLog(html) {
+    $("auth-log").innerHTML = html;
+  }
+
+  async function refreshAuthorityStatus() {
+    if (!activeSigner) return;
+    try {
+      const addr = await activeSigner.getAddress();
+      const [ethBal, isOwner, isBanker] = await Promise.all([
+        provider.getBalance(addr),
+        contract.owner().then((o) => o.toLowerCase() === addr.toLowerCase()).catch(() => false),
+        contract.isCentralBanker(addr).catch(() => false)
+      ]);
+      const role = isOwner ? "SUPREME AUTHORITY (owner)" : (isBanker ? "CENTRAL BANKER" : "NO AUTHORITY ROLE");
+      $("auth-wallet-bar").textContent = `Signer: ${addr}  |  Role: ${role}  |  Gas: ${Number(ethers.formatEther(ethBal)).toFixed(5)} Sepolia ETH`;
+      $("auth-status").textContent = isOwner ? "Unlocked — Supreme Authority" : (isBanker ? "Unlocked — Central Banker" : "Unlocked (read-only)");
+
+      try {
+        const cap = await contract.dailyMintLimit();
+        $("auth-current-limit").textContent = `Current cap: ${fmtBoil(cap, 2)} ${state.symbol} / 24h`;
+      } catch (_) {
+        $("auth-current-limit").textContent = "Current cap: (upgrade to v2 contract)";
+      }
+    } catch (err) {
+      authLog(`<span class="val-burn">Status check failed: ${escapeHtml(err.message)}</span>`);
+    }
+  }
+
+  function showUnlockedConsole() {
+    $("auth-unlock-box").classList.add("hidden");
+    $("auth-controls").classList.remove("hidden");
+    $("btn-auth-lock").classList.remove("hidden");
+    $("auth-key-input").value = "";
+    refreshAuthorityStatus();
+  }
+
+  function lockConsole() {
+    activeSigner = null;
+    $("auth-key-input").value = "";
+    $("auth-controls").classList.add("hidden");
+    $("btn-auth-lock").classList.add("hidden");
+    $("auth-unlock-box").classList.remove("hidden");
+    $("auth-status").textContent = "Locked — signs locally in your browser";
+    authLog("");
+  }
+
+  async function runSignedTx(label, fn) {
+    if (!activeSigner) {
+      authLog(`<span class="val-burn">Unlock the console first.</span>`);
+      return;
+    }
+    try {
+      authLog(`Submitting ${escapeHtml(label)} to Ethereum Sepolia...`);
+      const writable = contract.connect(activeSigner);
+      const tx = await fn(writable);
+      authLog(
+        `Broadcasted ${escapeHtml(label)} — waiting for confirmation (~12s)... ` +
+        `<button class="addr-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button>`
+      );
+      await tx.wait();
+      authLog(
+        `<span style="color:var(--green)">Confirmed: ${escapeHtml(label)}</span> ` +
+        `<button class="addr-btn" data-tx="${tx.hash}">${shortHash(tx.hash)}</button> ` +
+        `<a class="ext-link" href="${cfg.ETHERSCAN_BASE}/tx/${tx.hash}" target="_blank" rel="noopener">Etherscan &nearr;</a>`
+      );
+      refreshAll();
+      refreshAuthorityStatus();
+    } catch (err) {
+      const msg = err.shortMessage || err.reason || err.message || String(err);
+      authLog(`<span class="val-burn">Failed (${escapeHtml(label)}): ${escapeHtml(msg)}</span>`);
+    }
+  }
+
+  $("btn-authority").addEventListener("click", () => {
+    $("authority-panel").classList.toggle("hidden");
+  });
+
+  $("btn-close-authority").addEventListener("click", () => {
+    $("authority-panel").classList.add("hidden");
+  });
+
+  $("btn-auth-lock").addEventListener("click", lockConsole);
+
+  $("btn-auth-unlock-key").addEventListener("click", () => {
+    const raw = $("auth-key-input").value.trim();
+    const key = raw.startsWith("0x") ? raw : "0x" + raw;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
+      alert("Enter a valid 64-character hex private key.");
+      return;
+    }
+    activeSigner = new ethers.Wallet(key, provider);
+    showUnlockedConsole();
+  });
+
+  $("btn-auth-unlock-mm").addEventListener("click", async () => {
+    if (!window.ethereum) {
+      alert("No Web3 wallet (MetaMask) detected in this browser.");
+      return;
+    }
+    try {
+      await window.ethereum.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: cfg.CHAIN_ID_HEX }]
+      });
+    } catch (_) {}
+    try {
+      const browserProvider = new ethers.BrowserProvider(window.ethereum);
+      activeSigner = await browserProvider.getSigner();
+      showUnlockedConsole();
+    } catch (err) {
+      alert("MetaMask connection failed: " + (err.message || err));
+    }
+  });
+
+  $("btn-cb-appoint").addEventListener("click", () => {
+    const addr = $("cb-addr").value.trim();
+    if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
+    runSignedTx(`Appoint Central Banker ${shortAddr(addr)}`, (c) => c.grantCentralBanker(addr));
+  });
+
+  $("btn-cb-revoke").addEventListener("click", () => {
+    const addr = $("cb-addr").value.trim();
+    if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
+    runSignedTx(`Revoke Central Banker ${shortAddr(addr)}`, (c) => c.revokeCentralBanker(addr));
+  });
+
+  $("btn-cb-check").addEventListener("click", async () => {
+    const addr = $("cb-addr").value.trim();
+    if (!ethers.isAddress(addr)) return authLog(`<span class="val-burn">Enter a valid 0x address.</span>`);
+    try {
+      const [isBanker, remaining] = await Promise.all([
+        contract.isCentralBanker(addr),
+        contract.remainingDailyMint(addr).catch(() => null)
+      ]);
+      const remStr = remaining === null ? "" : ` | Remaining daily mint: ${fmtBoil(remaining, 2)} ${state.symbol}`;
+      authLog(`${escapeHtml(addr)} &rarr; <strong>${isBanker ? "ACTIVE Central Banker" : "Not a Central Banker"}</strong>${remStr}`);
+    } catch (err) {
+      authLog(`<span class="val-burn">Check failed (deploy upgraded BoilerCoin.sol first): ${escapeHtml(err.message)}</span>`);
+    }
+  });
+
+  $("btn-set-limit").addEventListener("click", () => {
+    const val = $("limit-amount").value.trim();
+    if (val === "" || Number(val) < 0) return authLog(`<span class="val-burn">Enter a non-negative BOIL amount.</span>`);
+    const wei = ethers.parseUnits(val, state.decimals);
+    runSignedTx(`Set Daily Mint Cap to ${val} ${state.symbol}`, (c) => c.setDailyMintLimit(wei));
+  });
+
+  $("btn-freeze-limit").addEventListener("click", () => {
+    runSignedTx("Freeze Central Banker Minting (0)", (c) => c.setDailyMintLimit(0n));
+  });
+
+  $("btn-set-tax").addEventListener("click", () => {
+    const pct = Number($("tax-percent").value);
+    if (!Number.isInteger(pct) || pct < 0 || pct > 50) {
+      return authLog(`<span class="val-burn">Tax must be an integer between 0 and 50.</span>`);
+    }
+    runSignedTx(`Set Transfer Tax to ${pct}%`, (c) => c.setTransferTaxBps(BigInt(pct * 100)));
+  });
+
+  $("btn-do-mint").addEventListener("click", () => {
+    const to = $("mint-to").value.trim();
+    const amt = $("mint-amount").value.trim();
+    const reason = $("mint-reason").value.trim() || "central_bank";
+    if (!ethers.isAddress(to)) return authLog(`<span class="val-burn">Enter a valid recipient 0x address.</span>`);
+    if (!amt || Number(amt) <= 0) return authLog(`<span class="val-burn">Enter an amount greater than 0.</span>`);
+    const wei = ethers.parseUnits(amt, state.decimals);
+    runSignedTx(`Mint ${amt} ${state.symbol} to ${shortAddr(to)}`, (c) => c.mint(to, wei, reason));
+  });
+
+  $("btn-do-burn").addEventListener("click", () => {
+    const target = $("burn-target").value.trim();
+    const pct = Number($("burn-percent").value);
+    if (!ethers.isAddress(target)) return authLog(`<span class="val-burn">Enter a valid target 0x address.</span>`);
+    if (!Number.isInteger(pct) || pct < 1 || pct > 100) {
+      return authLog(`<span class="val-burn">Burn percent must be an integer between 1 and 100.</span>`);
+    }
+    runSignedTx(`Quiet Burn ${pct}% of ${shortAddr(target)}`, (c) => c.adminBurn(target, BigInt(pct * 100)));
   });
 
   function checkInitialHash() {

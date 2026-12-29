@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 </head>
 <body>
@@ -25,6 +25,7 @@
       </div>
       <div class="util-right">
         <span id="last-updated" class="util-item mono">Syncing...</span>
+        <button id="btn-authority" class="util-btn" type="button" title="Supreme Authority console">Authority</button>
         <button id="btn-theme" class="util-btn" type="button" title="Toggle light/dark ledger">Dark mode</button>
       </div>
     </div>
@@ -83,6 +84,104 @@
         </div>
       </div>
       <div id="inspector-body" class="inspector-body"></div>
+    </section>
+
+    <!-- Supreme Authority Console (client-side only; private key stays strictly in browser RAM) -->
+    <section id="authority-panel" class="sheet authority hidden" aria-label="Supreme Authority Console">
+      <div class="sheet-head">
+        <div class="sheet-title-group">
+          <h2>Supreme Authority Console</h2>
+          <span id="auth-status" class="mono muted">Locked — signs locally in your browser</span>
+        </div>
+        <div class="sheet-head-actions">
+          <button id="btn-auth-lock" class="link-btn hidden" type="button">Lock &amp; wipe key</button>
+          <button id="btn-close-authority" class="link-btn" type="button">Close</button>
+        </div>
+      </div>
+
+      <div class="authority-body">
+        <!-- Unlock form -->
+        <div id="auth-unlock-box" class="auth-unlock">
+          <p class="muted" style="margin:0 0 10px">
+            Your private key is kept strictly in browser memory for this tab (never stored or sent anywhere) and signs Sepolia transactions locally.
+          </p>
+          <div class="auth-row">
+            <input
+              id="auth-key-input"
+              type="password"
+              class="input-mono"
+              placeholder="Paste Supreme Authority private key (0x...)"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-auth-unlock-key" class="btn-solid" type="button">Unlock with Key</button>
+            <button id="btn-auth-unlock-mm" class="btn-outline" type="button">Connect MetaMask</button>
+          </div>
+        </div>
+
+        <!-- Unlocked controls -->
+        <div id="auth-controls" class="auth-controls hidden">
+          <div id="auth-wallet-bar" class="auth-wallet-bar mono"></div>
+
+          <div class="auth-grid">
+            <!-- Appoint / Revoke Central Banker -->
+            <div class="auth-box">
+              <div class="label-cap">Rotating Central Banker</div>
+              <input id="cb-addr" type="text" class="input-mono" placeholder="Player wallet (0x...)" spellcheck="false" />
+              <div class="auth-btn-row">
+                <button id="btn-cb-appoint" class="btn-solid" type="button">Appoint</button>
+                <button id="btn-cb-revoke" class="btn-danger" type="button">Revoke</button>
+                <button id="btn-cb-check" class="btn-outline" type="button">Check Status</button>
+              </div>
+            </div>
+
+            <!-- Daily Mint Limit -->
+            <div class="auth-box">
+              <div class="label-cap">Central Banker Daily Mint Cap</div>
+              <div class="muted mono" id="auth-current-limit">Current cap: —</div>
+              <input id="limit-amount" type="number" min="0" step="any" class="input-mono" placeholder="BOIL per 24h (e.g. 1000)" />
+              <div class="auth-btn-row">
+                <button id="btn-set-limit" class="btn-solid" type="button">Update Cap</button>
+                <button id="btn-freeze-limit" class="btn-outline" type="button">Freeze (0)</button>
+              </div>
+            </div>
+
+            <!-- Transfer Tax -->
+            <div class="auth-box">
+              <div class="label-cap">Central Bank Transfer Tax (0–50%)</div>
+              <input id="tax-percent" type="number" min="0" max="50" step="1" class="input-mono" placeholder="Percent (0 to 50)" />
+              <div class="auth-btn-row">
+                <button id="btn-set-tax" class="btn-solid" type="button">Set Tax %</button>
+              </div>
+            </div>
+
+            <!-- Direct Mint -->
+            <div class="auth-box">
+              <div class="label-cap">Direct Mint (BOIL)</div>
+              <input id="mint-to" type="text" class="input-mono" placeholder="Recipient (0x...)" spellcheck="false" />
+              <div class="auth-row-split">
+                <input id="mint-amount" type="number" min="0" step="any" class="input-mono" placeholder="Amount" />
+                <input id="mint-reason" type="text" class="input-mono" placeholder="Reason" value="central_bank" />
+              </div>
+              <div class="auth-btn-row">
+                <button id="btn-do-mint" class="btn-solid" type="button">Mint BOIL</button>
+              </div>
+            </div>
+
+            <!-- Direct Admin Burn -->
+            <div class="auth-box">
+              <div class="label-cap">Quiet Admin Burn (to 0x...dEaD)</div>
+              <input id="burn-target" type="text" class="input-mono" placeholder="Target wallet (0x...)" spellcheck="false" />
+              <input id="burn-percent" type="number" min="1" max="100" step="1" class="input-mono" placeholder="Percent to burn (1–100)" />
+              <div class="auth-btn-row">
+                <button id="btn-do-burn" class="btn-danger" type="button">Burn %</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="auth-log" class="auth-log mono"></div>
+        </div>
+      </div>
     </section>
 
     <!-- Unified ledger summary strip (3 columns, no burned amount shown) -->
@@ -178,7 +277,7 @@
     </div>
   </main>
 
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="config.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
