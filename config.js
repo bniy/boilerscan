@@ -18,9 +18,6 @@ window.BOILERSCAN_CONFIG = {
   FALLBACK_LOGO_URL:
     "https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=256",
 
-  // Transfers >= this amount of BOIL get a Whale Alert badge
-  WHALE_THRESHOLD_BOIL: 500,
-
   // Optional friendly labels for known addresses (all lowercase keys)
   KNOWN_LABELS: {
     "0x000000000000000000000000000000000000dead": "0x...dEaD (Burn Pit)",
