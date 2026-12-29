@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BoilerScan — BoilerCoin (BOIL) Explorer</title>
+  <link rel="icon" href="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=128" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <img id="token-logo" class="brand-logo" src="https://cdn.discordapp.com/icons/1074736383073206402/ce5758b0cfcdf961ac280013ab184bc4.png?size=256" alt="BoilerCoin Logo" />
+        <div>
+          <div class="brand-title">BoilerScan <span class="badge badge-testnet">SEPOLIA</span></div>
+          <div class="brand-sub">Official cityboiler Minecraft Blockchain Explorer</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="block-pill" class="pill">Block #—</span>
+        <button id="btn-metamask" class="btn btn-primary" title="Add BOIL to MetaMask">
+          + Add BOIL to MetaMask
+        </button>
+        <button id="btn-refresh" class="btn btn-ghost" title="Refresh from Sepolia">
+          ↻ Refresh
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Search Banner -->
+    <section class="hero">
+      <h1>The <span class="accent">BoilerCoin (BOIL)</span> Ledger</h1>
+      <p class="hero-sub">
+        100% real Ethereum Sepolia transactions. 0% real money. Inspect any player wallet or transaction hash below.
+      </p>
+      <form id="search-form" class="search-bar">
+        <input
+          id="search-input"
+          type="text"
+          placeholder="Search by Wallet Address (0x...40 hex) or Transaction Hash (0x...64 hex)"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="submit" class="btn btn-primary">Search</button>
+      </form>
+      <div class="contract-strip">
+        <span>Contract:</span>
+        <code id="contract-addr">—</code>
+        <button id="btn-copy-contract" class="btn-inline" title="Copy contract address">Copy</button>
+        <a id="link-etherscan-token" href="#" target="_blank" rel="noopener">View on Etherscan ↗</a>
+      </div>
+    </section>
+
+    <!-- Search Inspector Panel (hidden until user searches or clicks an address/tx) -->
+    <section id="inspector" class="card inspector hidden">
+      <div class="card-header">
+        <h2 id="inspector-title">Inspector</h2>
+        <button id="btn-close-inspector" class="btn btn-ghost btn-sm">✕ Close</button>
+      </div>
+      <div id="inspector-body" class="inspector-body"></div>
+    </section>
+
+    <!-- Live Metrics -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Supply</div>
+        <div id="stat-supply" class="stat-value">—</div>
+        <div class="stat-meta">Minted on Sepolia</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Burned to 0x...dEaD</div>
+        <div id="stat-burned" class="stat-value text-danger">—</div>
+        <div class="stat-meta">Permanently incinerated</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Central Bank Tax</div>
+        <div id="stat-tax" class="stat-value text-accent">—</div>
+        <div class="stat-meta">Treasury fee on transfers</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tracked Holders</div>
+        <div id="stat-holders" class="stat-value text-success">—</div>
+        <div class="stat-meta">Non-zero BOIL wallets</div>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Content -->
+    <section class="content-grid">
+      <!-- Recent Activity -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Recent On-Chain Activity</h2>
+          <span id="tx-status" class="muted">Loading from Sepolia...</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Tx Hash</th>
+                <th>From → To</th>
+                <th class="right">Amount</th>
+                <th class="right">Block</th>
+              </tr>
+            </thead>
+            <tbody id="tx-tbody">
+              <tr><td colspan="5" class="empty">Scanning Sepolia logs...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Richlist -->
+      <div class="card">
+        <div class="card-header">
+          <h2>🏆 BOIL Richlist</h2>
+          <span class="muted">Live balances</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Wallet</th>
+                <th class="right">Balance</th>
+              </tr>
+            </thead>
+            <tbody id="holders-tbody">
+              <tr><td colspan="3" class="empty">Calculating balances...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>BoilerScan • Powered by Ethereum Sepolia RPC &amp; GitHub Pages ($0/mo)</span>
+      <span id="last-updated" class="muted">Not synced yet</span>
+    </div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
